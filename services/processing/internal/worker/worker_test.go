@@ -23,18 +23,19 @@ type indexKey struct {
 }
 
 type memory struct {
-	runs      map[model.ImportRunID]store.Run
-	inRun     map[model.ImportRunID][]model.Finding
-	byID      map[model.FindingID]model.Finding
-	processed map[model.ImportRunID]bool
-	index     map[indexKey][]model.FindingID
-	clusterOf map[model.FindingID]dedup.ClusterID
-	members   []store.Member
-	added     []store.Item
-	clusters  int
-	locks     int
-	algo      string
-	runErr    error
+	runs        map[model.ImportRunID]store.Run
+	inRun       map[model.ImportRunID][]model.Finding
+	byID        map[model.FindingID]model.Finding
+	processed   map[model.ImportRunID]bool
+	index       map[indexKey][]model.FindingID
+	clusterOf   map[model.FindingID]dedup.ClusterID
+	members     []store.Member
+	added       []store.Item
+	clusters    int
+	createCalls int
+	locks       int
+	algo        string
+	runErr      error
 }
 
 func newMemory() *memory {
@@ -109,9 +110,14 @@ func (m *memory) ClustersOf(_ context.Context, _ model.Scope, ids []model.Findin
 	return result, nil
 }
 
-func (m *memory) CreateCluster(context.Context, model.Scope, string) (dedup.ClusterID, error) {
-	m.clusters++
-	return dedup.ClusterID(fmt.Sprintf("C%d", m.clusters)), nil
+func (m *memory) CreateClusters(_ context.Context, _ model.Scope, _ string, count int) ([]dedup.ClusterID, error) {
+	ids := make([]dedup.ClusterID, 0, count)
+	for range count {
+		m.clusters++
+		ids = append(ids, dedup.ClusterID(fmt.Sprintf("C%d", m.clusters)))
+	}
+	m.createCalls++
+	return ids, nil
 }
 
 func (m *memory) AddMembers(_ context.Context, _ model.Scope, _ string, members []store.Member) error {
@@ -290,6 +296,9 @@ func TestHandleClustersDuplicatesInsideOneRun(t *testing.T) {
 	}
 	if got.Cluster.Created != 2 || len(m.members) != 3 {
 		t.Fatalf("stats: %+v members=%d", got.Cluster, len(m.members))
+	}
+	if m.createCalls != 1 {
+		t.Fatalf("new clusters created in %d calls, want one batch", m.createCalls)
 	}
 }
 

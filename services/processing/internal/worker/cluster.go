@@ -133,6 +133,7 @@ func (w *Worker) score(
 
 func (w *Worker) persist(ctx context.Context, tx store.Tx, run store.Run, result dedup.Result, stats *ClusterStats) error {
 	algo := w.deduper.AlgoVersion()
+	var seeds []model.FindingID
 	created := map[model.FindingID]dedup.ClusterID{}
 	for _, assignment := range result.Assignments {
 		if !assignment.Cluster.IsNew() {
@@ -141,13 +142,17 @@ func (w *Worker) persist(ctx context.Context, tx store.Tx, run store.Run, result
 		if _, done := created[assignment.Cluster.Seed]; done {
 			continue
 		}
-		id, err := tx.CreateCluster(ctx, run.Scope, algo)
-		if err != nil {
-			return fmt.Errorf("create cluster: %w", err)
-		}
-		created[assignment.Cluster.Seed] = id
-		stats.Created++
+		created[assignment.Cluster.Seed] = ""
+		seeds = append(seeds, assignment.Cluster.Seed)
 	}
+	ids, err := tx.CreateClusters(ctx, run.Scope, algo, len(seeds))
+	if err != nil {
+		return fmt.Errorf("create clusters: %w", err)
+	}
+	for i, seed := range seeds {
+		created[seed] = ids[i]
+	}
+	stats.Created += len(seeds)
 	members := make([]store.Member, 0, len(result.Assignments))
 	for _, assignment := range result.Assignments {
 		cluster := assignment.Cluster.Existing
