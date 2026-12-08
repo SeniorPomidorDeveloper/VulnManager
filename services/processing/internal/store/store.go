@@ -47,7 +47,7 @@ type Tx interface {
 	Lookup(ctx context.Context, scope model.Scope, keys []dedup.BlockKey) ([]dedup.Hit, error)
 	FindingsByID(ctx context.Context, scope model.Scope, ids []model.FindingID) ([]model.Finding, error)
 	ClustersOf(ctx context.Context, scope model.Scope, ids []model.FindingID) (map[model.FindingID]dedup.ClusterID, error)
-	CreateCluster(ctx context.Context, scope model.Scope, algoVersion string) (dedup.ClusterID, error)
+	CreateClusters(ctx context.Context, scope model.Scope, algoVersion string, count int) ([]dedup.ClusterID, error)
 	AddMembers(ctx context.Context, scope model.Scope, algoVersion string, members []Member) error
 }
 
@@ -57,15 +57,17 @@ type Backlog struct {
 }
 
 type Store struct {
-	pool *pgxpool.Pool
+	pool  *pgxpool.Pool
+	newID func() uuid.UUID
 }
 
 type tx struct {
 	queries *db.Queries
+	newID   func() uuid.UUID
 }
 
 func New(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool}
+	return &Store{pool: pool, newID: uuid.New}
 }
 
 func (s *Store) Backlog(ctx context.Context) (Backlog, error) {
@@ -91,7 +93,7 @@ func (s *Store) InTx(ctx context.Context, fn func(Tx) error) (err error) {
 	if err := queries.UseCustomPlans(ctx); err != nil {
 		return fmt.Errorf("custom plans: %w", err)
 	}
-	if err := fn(tx{queries: queries}); err != nil {
+	if err := fn(tx{queries: queries, newID: s.newID}); err != nil {
 		return err
 	}
 	if err := pgxTx.Commit(ctx); err != nil {

@@ -50,7 +50,7 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
         "503":
-          $ref: "#/components/responses/EventNotPublished"
+          $ref: "#/components/responses/Unavailable"
 components:
   securitySchemes:
     bearerAuth:
@@ -136,8 +136,16 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
-    EventNotPublished:
-      description: Отчёт сохранён, но событие для обработки не доставлено брокеру; запрос можно повторить
+    Unavailable:
+      description: >-
+        Временная недоступность, запрос можно повторить. Тип `event_not_published` — отчёт сохранён, но событие
+        для обработки не доставлено брокеру; тип `store_unavailable` — хранилище заданий не принимает соединения,
+        отчёт не сохранён.
+      headers:
+        Retry-After:
+          description: Через сколько секунд повторить запрос
+          schema:
+            type: integer
       content:
         application/problem+json:
           schema:

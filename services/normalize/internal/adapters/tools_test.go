@@ -40,6 +40,14 @@ func TestToolNormalizers(t *testing.T) {
 			"severity@2(score>label)+cwe@1+path@1",
 		},
 		{
+			"spotbugs", spotbugs,
+			model.Finding{SeverityRaw: "warning", Location: []byte(`{"uri":"/src/org/a/A.java"}`)},
+			model.SeverityMedium,
+			model.VulnID{},
+			"", `{"uri":"org/a/A.java"}`,
+			"severity@2(label)+cwe@1+path@1",
+		},
+		{
 			"generic", generic,
 			model.Finding{SeverityRaw: "warning", Location: []byte(`{"uri":"/app/a.go"}`)},
 			model.SeverityMedium,

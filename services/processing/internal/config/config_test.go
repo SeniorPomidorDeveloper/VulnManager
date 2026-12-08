@@ -39,8 +39,9 @@ func TestLoadRequiresConnections(t *testing.T) {
 
 func TestLoadRejectsInvalidNumbers(t *testing.T) {
 	for name, value := range map[string]string{
-		"PROCESSING_PREFETCH":    "0",
-		"PROCESSING_RETRY_DELAY": "-1s",
+		"PROCESSING_PREFETCH":           "0",
+		"PROCESSING_RETRY_DELAY":        "-1s",
+		"PROCESSING_DATABASE_MAX_CONNS": "0",
 	} {
 		t.Run(name, func(t *testing.T) {
 			values := validEnv()
@@ -58,5 +59,28 @@ func TestLoadWorkerIDFallsBackToHostname(t *testing.T) {
 	cfg, err := Load(env(values))
 	if err != nil || cfg.WorkerID != "pod-1" {
 		t.Fatalf("got %+v, %v", cfg, err)
+	}
+}
+
+func TestLoadDatabaseMaxConns(t *testing.T) {
+	tests := map[string]struct {
+		env  map[string]string
+		want int32
+	}{
+		"follows prefetch": {env: map[string]string{}, want: 6},
+		"bigger prefetch":  {env: map[string]string{"PROCESSING_PREFETCH": "8"}, want: 10},
+		"explicit":         {env: map[string]string{"PROCESSING_DATABASE_MAX_CONNS": "3"}, want: 3},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			values := validEnv()
+			for key, value := range tc.env {
+				values[key] = value
+			}
+			cfg, err := Load(env(values))
+			if err != nil || cfg.DatabaseMaxConns != tc.want {
+				t.Fatalf("max conns = %d, err = %v, want %d", cfg.DatabaseMaxConns, err, tc.want)
+			}
+		})
 	}
 }

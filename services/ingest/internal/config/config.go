@@ -10,17 +10,21 @@ const (
 	RawStoreS3 = "s3"
 	RawStorePG = "pg"
 
-	defaultExchange = "vulnmanager.report.received"
+	defaultExchange   = "vulnmanager.report.received"
+	defaultMaxConns   = 4
+	defaultPublishers = 8
 )
 
 type Config struct {
-	Addr        string
-	DatabaseURL string
-	Tenant      string
-	RawStore    string
+	Addr             string
+	DatabaseURL      string
+	DatabaseMaxConns int32
+	Tenant           string
+	RawStore         string
 
-	AMQPURL      string
-	AMQPExchange string
+	AMQPURL        string
+	AMQPExchange   string
+	AMQPPublishers int
 
 	S3Endpoint  string
 	S3AccessKey string
@@ -36,12 +40,15 @@ func Load(getenv func(string) string) (Config, error) {
 		Tenant:      getenv("INGEST_TENANT"),
 		RawStore:    withDefault(getenv("INGEST_RAWSTORE"), RawStoreS3),
 
-		AMQPURL:      getenv("INGEST_AMQP_URL"),
-		AMQPExchange: withDefault(getenv("INGEST_AMQP_EXCHANGE"), defaultExchange),
-		S3Endpoint:   getenv("INGEST_S3_ENDPOINT"),
-		S3AccessKey:  getenv("INGEST_S3_ACCESS_KEY"),
-		S3SecretKey:  getenv("INGEST_S3_SECRET_KEY"),
-		S3Bucket:     getenv("INGEST_S3_BUCKET"),
+		DatabaseMaxConns: defaultMaxConns,
+
+		AMQPURL:        getenv("INGEST_AMQP_URL"),
+		AMQPExchange:   withDefault(getenv("INGEST_AMQP_EXCHANGE"), defaultExchange),
+		AMQPPublishers: defaultPublishers,
+		S3Endpoint:     getenv("INGEST_S3_ENDPOINT"),
+		S3AccessKey:    getenv("INGEST_S3_ACCESS_KEY"),
+		S3SecretKey:    getenv("INGEST_S3_SECRET_KEY"),
+		S3Bucket:       getenv("INGEST_S3_BUCKET"),
 	}
 
 	var errs []error
@@ -50,6 +57,20 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.Tenant == "" {
 		errs = append(errs, errors.New("INGEST_TENANT is required"))
+	}
+	if raw := getenv("INGEST_DATABASE_MAX_CONNS"); raw != "" {
+		value, err := strconv.ParseInt(raw, 10, 32)
+		if err != nil || value <= 0 {
+			errs = append(errs, fmt.Errorf("INGEST_DATABASE_MAX_CONNS: want a positive integer, got %q", raw))
+		}
+		cfg.DatabaseMaxConns = int32(value)
+	}
+	if raw := getenv("INGEST_AMQP_PUBLISHERS"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value <= 0 {
+			errs = append(errs, fmt.Errorf("INGEST_AMQP_PUBLISHERS: want a positive integer, got %q", raw))
+		}
+		cfg.AMQPPublishers = value
 	}
 	if ssl := getenv("INGEST_S3_SSL"); ssl != "" {
 		v, err := strconv.ParseBool(ssl)

@@ -49,7 +49,12 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	poolConfig, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("postgres config: %w", err)
+	}
+	poolConfig.MaxConns = cfg.DatabaseMaxConns
+	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return fmt.Errorf("postgres: %w", err)
 	}
@@ -114,15 +119,15 @@ func run(log *slog.Logger) error {
 }
 
 func newPublisher(cfg config.Config, reg prometheus.Registerer, log *slog.Logger) (jobs.Publisher, func(), error) {
-	amqpPublisher, err := events.NewAMQPPublisher(events.Config{
+	pool, err := events.DialPool(events.Config{
 		URL:      events.URL(cfg.AMQPURL),
 		Exchange: events.ExchangeName(cfg.AMQPExchange),
 		Log:      log,
-	})
+	}, cfg.AMQPPublishers)
 	if err != nil {
 		return nil, nil, err
 	}
-	return events.NewMetrics(reg).Wrap(amqpPublisher), closeWith(log, amqpPublisher), nil
+	return events.NewMetrics(reg).Wrap(pool), closeWith(log, pool), nil
 }
 
 func newRawWriter(cfg config.Config, pool *pgxpool.Pool) (jobs.RawWriter, error) {
