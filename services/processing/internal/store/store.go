@@ -200,6 +200,7 @@ func toFinding(run Run, row db.ListRunFindingsRow) (model.Finding, error) {
 		VulnID:        vulnID(row.VulnSource, row.VulnID),
 		Component:     component(row),
 		Location:      row.Location,
+		Raw:           row.Raw,
 		Provenance:    model.Provenance{Tool: toolOf(run, row.Tool)},
 	}, nil
 }

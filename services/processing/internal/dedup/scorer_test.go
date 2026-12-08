@@ -1,12 +1,46 @@
 package dedup_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"vulnmanager/modules/model"
 	"vulnmanager/services/processing/internal/dedup"
 	"vulnmanager/services/processing/internal/dedup/deduptest"
 )
+
+func TestSpotBugsConstructorCalls(t *testing.T) {
+	scorer := weighted(t)
+	finding := model.Finding{
+		Kind:          model.KindSAST,
+		RuleID:        "PATH_TRAVERSAL_IN",
+		ToolFindingID: "PATH_TRAVERSAL_IN|BenchmarkTest02300.java|62|0",
+		Location:      json.RawMessage(`{"uri":"BenchmarkTest02300.java","start_line":62}`),
+		Provenance:    model.Provenance{Tool: "spotbugs"},
+		Raw:           json.RawMessage(`{"message":{"arguments":["java/io/File.<init>(Ljava/io/File;Ljava/lang/String;)V"]}}`),
+	}
+	other := finding
+	other.Raw = json.RawMessage(`{"message":{"arguments":["java/io/File.<init>(Ljava/lang/String;)V"]}}`)
+	first, second := dedup.RecordOf(finding), dedup.RecordOf(other)
+	if got := scorer.Score(first, second); got.Verdict != dedup.VerdictSeparate {
+		t.Fatalf("different constructors: got %+v", got)
+	}
+	if got := scorer.Score(first, first); got.Verdict != dedup.VerdictMerge {
+		t.Fatalf("repeated constructor: got %+v", got)
+	}
+	other.Provenance.Tool = "semgrep"
+	if got := dedup.RecordOf(other); got.Call != "" {
+		t.Fatalf("non-SpotBugs argument treated as constructor: %+v", got)
+	}
+	other = finding
+	other.Raw = json.RawMessage(`{"message":{"arguments":["not a method"]}}`)
+	if got := dedup.RecordOf(other); got.Call != "" {
+		t.Fatalf("unrecognized argument treated as constructor: %+v", got)
+	}
+	if got := scorer.Score(first, dedup.RecordOf(other)); got.Verdict != dedup.VerdictMerge {
+		t.Fatalf("missing constructor should retain existing behavior: %+v", got)
+	}
+}
 
 func sca(vuln, purl string, severity model.Severity) dedup.Record {
 	return dedup.Record{
