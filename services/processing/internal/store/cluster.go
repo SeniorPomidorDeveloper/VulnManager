@@ -97,14 +97,23 @@ func (t tx) ClustersOf(
 	return clusters, nil
 }
 
-func (t tx) CreateCluster(ctx context.Context, scope model.Scope, algoVersion string) (dedup.ClusterID, error) {
-	id, err := t.queries.InsertCluster(ctx, db.InsertClusterParams{
-		TenantID: string(scope.TenantID), ScopeKey: string(scope.Key()), AlgoVersion: algoVersion,
-	})
-	if err != nil {
-		return "", fmt.Errorf("insert cluster: %w", err)
+func (t tx) CreateClusters(ctx context.Context, scope model.Scope, algoVersion string, count int) ([]dedup.ClusterID, error) {
+	if count == 0 {
+		return nil, nil
 	}
-	return dedup.ClusterID(id.String()), nil
+	ids := make([]dedup.ClusterID, 0, count)
+	params := make([]db.CopyClustersParams, 0, count)
+	for range count {
+		id := t.newID()
+		ids = append(ids, dedup.ClusterID(id.String()))
+		params = append(params, db.CopyClustersParams{
+			ID: id, TenantID: string(scope.TenantID), ScopeKey: string(scope.Key()), AlgoVersion: algoVersion,
+		})
+	}
+	if _, err := t.queries.CopyClusters(ctx, params); err != nil {
+		return nil, fmt.Errorf("copy clusters: %w", err)
+	}
+	return ids, nil
 }
 
 func (t tx) AddMembers(ctx context.Context, scope model.Scope, algoVersion string, members []Member) error {
