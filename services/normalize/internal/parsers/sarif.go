@@ -47,6 +47,15 @@ type sarifText struct {
 	Text string `json:"text"`
 }
 
+type sarifRelationship struct {
+	Target struct {
+		ID            string `json:"id"`
+		ToolComponent struct {
+			Name string `json:"name"`
+		} `json:"toolComponent"`
+	} `json:"target"`
+}
+
 type sarifRule struct {
 	ID               string     `json:"id"`
 	Name             string     `json:"name"`
@@ -58,6 +67,7 @@ type sarifRule struct {
 		SecuritySeverity json.RawMessage `json:"security-severity"`
 		Tags             []string        `json:"tags"`
 	} `json:"properties"`
+	Relationships []sarifRelationship `json:"relationships"`
 }
 
 type sarifResult struct {
@@ -165,7 +175,7 @@ func convertResult(raw json.RawMessage, rules []sarifRule) RawFinding {
 		SeverityRaw:   severity(result, rule),
 		ScannerScore:  securityScore(rule.Properties.SecuritySeverity),
 		RuleID:        ruleID(result, rule),
-		CWEs:          cweList(rule.Properties.Tags),
+		CWEs:          append(cweList(rule.Properties.Tags), relatedCWEs(rule.Relationships)...),
 		Location:      location.json(),
 		Raw:           raw,
 		Diagnostics:   diagnostics,
@@ -268,4 +278,14 @@ func findingID(result sarifResult, location normalizedLocation) model.ToolFindin
 	return model.ToolFindingID(strings.Join([]string{
 		result.RuleID, location.URI, strconv.Itoa(location.StartLine), strconv.Itoa(location.StartColumn),
 	}, "|"))
+}
+
+func relatedCWEs(relationships []sarifRelationship) []model.CWERaw {
+	var list []model.CWERaw
+	for _, relationship := range relationships {
+		if strings.EqualFold(relationship.Target.ToolComponent.Name, "CWE") && relationship.Target.ID != "" {
+			list = append(list, model.CWERaw("CWE-"+relationship.Target.ID))
+		}
+	}
+	return list
 }
