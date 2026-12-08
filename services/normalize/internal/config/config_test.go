@@ -75,6 +75,8 @@ func TestLoad_Rejects(t *testing.T) {
 		{"amqp url missing", func(m map[string]string) { delete(m, "NORMALIZE_AMQP_URL") }, "NORMALIZE_AMQP_URL"},
 		{"bad prefetch", func(m map[string]string) { m["NORMALIZE_PREFETCH"] = "0" }, "NORMALIZE_PREFETCH"},
 		{"bad ssl flag", func(m map[string]string) { m["NORMALIZE_S3_SSL"] = "maybe" }, "NORMALIZE_S3_SSL"},
+		{"max conns below prefetch need", func(m map[string]string) { m["NORMALIZE_DATABASE_MAX_CONNS"] = "11" }, "NORMALIZE_DATABASE_MAX_CONNS"},
+		{"bad max conns", func(m map[string]string) { m["NORMALIZE_DATABASE_MAX_CONNS"] = "many" }, "NORMALIZE_DATABASE_MAX_CONNS"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -85,6 +87,31 @@ func TestLoad_Rejects(t *testing.T) {
 
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("got %v, want error containing %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestLoad_DatabaseMaxConns(t *testing.T) {
+	tests := map[string]struct {
+		env  map[string]string
+		want int32
+	}{
+		"follows prefetch": {env: map[string]string{}, want: 12},
+		"bigger prefetch":  {env: map[string]string{"NORMALIZE_PREFETCH": "6"}, want: 16},
+		"explicit":         {env: map[string]string{"NORMALIZE_DATABASE_MAX_CONNS": "20"}, want: 20},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			values := validEnv()
+			for key, value := range tc.env {
+				values[key] = value
+			}
+
+			cfg, err := Load(env(values))
+
+			if err != nil || cfg.DatabaseMaxConns != tc.want {
+				t.Fatalf("max conns = %d, err = %v, want %d", cfg.DatabaseMaxConns, err, tc.want)
 			}
 		})
 	}
