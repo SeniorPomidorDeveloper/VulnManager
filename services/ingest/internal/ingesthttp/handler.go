@@ -32,6 +32,8 @@ func New(intake Intake, newScanID func() model.ScanID, log *slog.Logger) *Handle
 	return &Handler{intake: intake, newScanID: newScanID, log: log}
 }
 
+const retryAfterSeconds = "5"
+
 type problem struct {
 	status int
 	code   string
@@ -54,6 +56,10 @@ func tooLarge() *problem {
 
 func notPublished(err error) *problem {
 	return &problem{status: http.StatusServiceUnavailable, code: "event_not_published", detail: "report is stored but processing event was not delivered, retry the request", op: "publish event", cause: err}
+}
+
+func unavailable(op string, err error) *problem {
+	return &problem{status: http.StatusServiceUnavailable, code: "store_unavailable", detail: "job store is unavailable, retry the request", op: op, cause: err}
 }
 
 func internal(op string, err error) *problem {
@@ -105,6 +111,9 @@ func (h *Handler) readBody(ctx context.Context, w http.ResponseWriter, r *http.R
 	if errors.Is(err, jobs.ErrTenantNotFound) {
 		return nil, unauthorized("tenant is not registered")
 	}
+	if errors.Is(err, jobs.ErrUnavailable) {
+		return nil, unavailable("tenant limit", err)
+	}
 	if err != nil {
 		return nil, internal("tenant limit", err)
 	}
@@ -131,6 +140,9 @@ func (h *Handler) accept(ctx context.Context, report jobs.Report) (jobs.Accepted
 	if errors.Is(err, jobs.ErrNotPublished) {
 		return jobs.Accepted{}, notPublished(err)
 	}
+	if errors.Is(err, jobs.ErrUnavailable) {
+		return jobs.Accepted{}, unavailable("accept report", err)
+	}
 	if err != nil {
 		return jobs.Accepted{}, internal("accept report", err)
 	}
@@ -147,6 +159,9 @@ func (h *Handler) scanID(header *string) model.ScanID {
 func fail(w http.ResponseWriter, log *slog.Logger, p *problem) {
 	if p.cause != nil {
 		log.Error("ingest failed", "op", p.op, "error", p.cause)
+	}
+	if p.status == http.StatusServiceUnavailable {
+		w.Header().Set("Retry-After", retryAfterSeconds)
 	}
 	writeProblem(w, log, p.status, p.code, p.detail)
 }
