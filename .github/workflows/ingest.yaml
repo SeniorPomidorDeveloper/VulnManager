@@ -6,7 +6,9 @@ on:
 
 env:
   GO_VERSION: "1.23.6"
-  SQLC: docker run --rm --user $$(id -u):$$(id -g) -v ${{ github.workspace }}:/src -w /src/services/ingest sqlc/sqlc:1.31.1
+  SQLC: >-
+    docker run --rm --user $$(id -u):$$(id -g) -v ${{ github.workspace }}:/src
+    -w /src/services/ingest sqlc/sqlc:1.31.1
 
 jobs:
   ci:
