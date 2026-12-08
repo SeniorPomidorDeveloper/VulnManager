@@ -22,6 +22,7 @@ var (
 	ErrReportTooLarge = errors.New("jobs: report exceeds tenant limit")
 	ErrTenantNotFound = errors.New("jobs: tenant not found")
 	ErrNotPublished   = errors.New("jobs: event is not published")
+	ErrUnavailable    = errors.New("jobs: store is unavailable")
 )
 
 type Report struct {
