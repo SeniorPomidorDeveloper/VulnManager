@@ -27,6 +27,7 @@ func (fakeAuth) Tenant(_ context.Context, token string) (model.TenantID, error) 
 
 type fakeIntake struct {
 	limit    int64
+	limitErr error
 	accepted jobs.Accepted
 	got      jobs.Report
 	calls    int
@@ -34,7 +35,7 @@ type fakeIntake struct {
 }
 
 func (f *fakeIntake) MaxReportBytes(context.Context, model.TenantID) (int64, error) {
-	return f.limit, nil
+	return f.limit, f.limitErr
 }
 
 func (f *fakeIntake) Accept(_ context.Context, r jobs.Report) (jobs.Accepted, error) {
@@ -135,6 +136,30 @@ func TestIngestReport_EventNotPublished(t *testing.T) {
 	var problem api.Problem
 	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil || problem.Type != "event_not_published" {
 		t.Fatalf("unexpected problem %+v (err=%v)", problem, err)
+	}
+}
+
+func TestIngestReport_StoreUnavailable(t *testing.T) {
+	down := fmt.Errorf("%w: too many connections", jobs.ErrUnavailable)
+	cases := map[string]*fakeIntake{
+		"tenant limit": {limit: 100, limitErr: down},
+		"accept":       {limit: 100, err: down},
+	}
+	for name, intake := range cases {
+		t.Run(name, func(t *testing.T) {
+			rec := post(newServer(intake), validHeaders(), "report")
+
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Fatalf("got status %d, want 503: %s", rec.Code, rec.Body)
+			}
+			if got := rec.Header().Get("Retry-After"); got != "5" {
+				t.Fatalf("Retry-After = %q, want 5", got)
+			}
+			var problem api.Problem
+			if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil || problem.Type != "store_unavailable" {
+				t.Fatalf("unexpected problem %+v (err=%v)", problem, err)
+			}
+		})
 	}
 }
 

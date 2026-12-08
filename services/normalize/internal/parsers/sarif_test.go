@@ -217,6 +217,18 @@ func TestSARIF_RuleIDAndCWETagsComeFromTheRule(t *testing.T) {
 	}
 }
 
+func TestSARIF_CWEComesFromRuleRelationships(t *testing.T) {
+	doc := `{"version":"2.1.0","runs":[{"tool":{"driver":{"rules":[
+		{"id":"PATH_TRAVERSAL_IN","relationships":[
+			{"target":{"id":"22","toolComponent":{"name":"CWE"}},"kinds":["superset"]},
+			{"target":{"id":"A01","toolComponent":{"name":"OWASP"}}}]}]}},"results":[
+		{"ruleId":"PATH_TRAVERSAL_IN","ruleIndex":0,"message":{"text":"a"}}]}]}`
+	found := parseSARIF(t, doc)
+	if len(found) != 1 || len(found[0].CWEs) != 1 || found[0].CWEs[0] != "CWE-22" {
+		t.Fatalf("found %+v", found)
+	}
+}
+
 func TestSARIF_SnippetIsKeptInTheLocation(t *testing.T) {
 	doc := `{"version":"2.1.0","runs":[{"results":[
 		{"ruleId":"a","message":{"text":"1"},"locations":[{"physicalLocation":{
