@@ -18,6 +18,7 @@ import (
 
 const (
 	componentAttempts = 3
+	defaultBatchSize  = 1000
 	schemeCVSS        = "cvss"
 	schemeScanner     = "scanner"
 )
@@ -28,13 +29,24 @@ var (
 )
 
 type Store struct {
-	pool *pgxpool.Pool
+	pool      *pgxpool.Pool
+	newID     func() uuid.UUID
+	batchSize int
 }
 
 type Tx struct {
 	queries    *db.Queries
 	shared     *db.Queries
 	components map[string]uuid.UUID
+	newID      func() uuid.UUID
+	batchSize  int
+	batch      batch
+}
+
+type batch struct {
+	findings []db.CopyFindingsParams
+	cwes     []db.CopyFindingCWEsParams
+	ratings  []db.CopyFindingRatingsParams
 }
 
 type Run struct {
@@ -69,7 +81,7 @@ type Backlog struct {
 }
 
 func New(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool}
+	return &Store{pool: pool, newID: uuid.New, batchSize: defaultBatchSize}
 }
 
 func (s *Store) InTx(ctx context.Context, fn func(*Tx) error) (err error) {
@@ -83,11 +95,17 @@ func (s *Store) InTx(ctx context.Context, fn func(*Tx) error) (err error) {
 		}
 	}()
 
-	queries := db.New(tx)
-	if err := fn(&Tx{queries: queries, shared: db.New(s.pool), components: map[string]uuid.UUID{}}); err != nil {
+	if err := fn(s.newTx(db.New(tx), db.New(s.pool))); err != nil {
 		return err
 	}
 	return commit(ctx, tx)
+}
+
+func (s *Store) newTx(queries, shared *db.Queries) *Tx {
+	return &Tx{
+		queries: queries, shared: shared, components: map[string]uuid.UUID{},
+		newID: s.newID, batchSize: s.batchSize,
+	}
 }
 
 func commit(ctx context.Context, tx pgx.Tx) error {
@@ -229,7 +247,9 @@ func (t *Tx) AddFinding(ctx context.Context, finding model.Finding) error {
 	if err != nil {
 		return err
 	}
-	findingID, err := t.queries.InsertFinding(ctx, db.InsertFindingParams{
+	findingID := t.newID()
+	t.batch.findings = append(t.batch.findings, db.CopyFindingsParams{
+		ID:            findingID,
 		TenantID:      string(finding.Scope.TenantID),
 		ImportRunID:   runID,
 		ScopeKey:      string(finding.Scope.Key()),
@@ -252,26 +272,46 @@ func (t *Tx) AddFinding(ctx context.Context, finding model.Finding) error {
 		DetectedAt:    finding.DetectedAt,
 		RuleID:        pgtype.Text{String: string(finding.RuleID), Valid: finding.RuleID != ""},
 	})
-	if err != nil {
-		return fmt.Errorf("insert finding: %w", err)
+	t.addCWEs(finding.Scope.TenantID, findingID, finding.CWE)
+	t.addRatings(finding.Scope.TenantID, findingID, ratingsOf(finding))
+	if len(t.batch.findings) >= t.batchSize {
+		return t.flush(ctx)
 	}
-	if err := t.addRatings(ctx, finding.Scope.TenantID, findingID, ratingsOf(finding)); err != nil {
-		return err
-	}
-	return t.addCWEs(ctx, finding.Scope.TenantID, findingID, finding.CWE)
+	return nil
 }
 
-func (t *Tx) addCWEs(ctx context.Context, tenant model.TenantID, findingID uuid.UUID, list []model.CWEName) error {
+func (t *Tx) addCWEs(tenant model.TenantID, findingID uuid.UUID, list []model.CWEName) {
+	seen := make(map[model.CWEName]bool, len(list))
 	for _, cwe := range list {
-		err := t.queries.InsertFindingCWE(ctx, db.InsertFindingCWEParams{
-			TenantID:  string(tenant),
-			FindingID: findingID,
-			Cwe:       string(cwe),
+		if seen[cwe] {
+			continue
+		}
+		seen[cwe] = true
+		t.batch.cwes = append(t.batch.cwes, db.CopyFindingCWEsParams{
+			TenantID: string(tenant), FindingID: findingID, Cwe: string(cwe),
 		})
-		if err != nil {
-			return fmt.Errorf("insert finding cwe: %w", err)
+	}
+}
+
+func (t *Tx) flush(ctx context.Context) error {
+	if len(t.batch.findings) > 0 {
+		if _, err := t.queries.CopyFindings(ctx, t.batch.findings); err != nil {
+			return fmt.Errorf("copy findings: %w", err)
 		}
 	}
+	if len(t.batch.cwes) > 0 {
+		if _, err := t.queries.CopyFindingCWEs(ctx, t.batch.cwes); err != nil {
+			return fmt.Errorf("copy finding cwes: %w", err)
+		}
+	}
+	if len(t.batch.ratings) > 0 {
+		if _, err := t.queries.CopyFindingRatings(ctx, t.batch.ratings); err != nil {
+			return fmt.Errorf("copy finding ratings: %w", err)
+		}
+	}
+	t.batch.findings = t.batch.findings[:0]
+	t.batch.cwes = t.batch.cwes[:0]
+	t.batch.ratings = t.batch.ratings[:0]
 	return nil
 }
 
@@ -281,6 +321,13 @@ type rating struct {
 	version string
 	vector  string
 	score   float64
+}
+
+type ratingKey struct {
+	source  string
+	scheme  string
+	version string
+	vector  string
 }
 
 func ratingsOf(finding model.Finding) []rating {
@@ -299,28 +346,28 @@ func ratingsOf(finding model.Finding) []rating {
 	return ratings
 }
 
-func (t *Tx) addRatings(ctx context.Context, tenant model.TenantID, findingID uuid.UUID, ratings []rating) error {
+func (t *Tx) addRatings(tenant model.TenantID, findingID uuid.UUID, ratings []rating) {
+	seen := make(map[ratingKey]bool, len(ratings))
 	for _, r := range ratings {
-		err := t.queries.InsertFindingRating(ctx, db.InsertFindingRatingParams{
-			TenantID:  string(tenant),
-			FindingID: findingID,
-			Source:    r.source,
-			Scheme:    r.scheme,
-			Version:   r.version,
-			Vector:    r.vector,
-			Score:     r.score,
-		})
-		if err != nil {
-			return fmt.Errorf("insert finding rating: %w", err)
+		key := ratingKey{source: r.source, scheme: r.scheme, version: r.version, vector: r.vector}
+		if seen[key] {
+			continue
 		}
+		seen[key] = true
+		t.batch.ratings = append(t.batch.ratings, db.CopyFindingRatingsParams{
+			TenantID: string(tenant), FindingID: findingID, Source: r.source, Scheme: r.scheme,
+			Version: r.version, Vector: r.vector, Score: r.score,
+		})
 	}
-	return nil
 }
 
 func (t *Tx) CompleteRun(ctx context.Context, id model.ImportRunID, findings int) error {
 	runID, err := uuid.Parse(string(id))
 	if err != nil {
 		return fmt.Errorf("import run id: %w", err)
+	}
+	if err := t.flush(ctx); err != nil {
+		return err
 	}
 	stats, err := json.Marshal(statsRecord{Findings: findings})
 	if err != nil {

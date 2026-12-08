@@ -32,7 +32,6 @@ import (
 const (
 	shutdownTimeout   = 10 * time.Second
 	readHeaderTimeout = 10 * time.Second
-	poolReserve       = 4
 )
 
 func Run(log *slog.Logger) error {
@@ -48,7 +47,7 @@ func Run(log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("postgres config: %w", err)
 	}
-	poolConfig.MaxConns = max(poolConfig.MaxConns, int32(2*cfg.Prefetch+poolReserve))
+	poolConfig.MaxConns = cfg.DatabaseMaxConns
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return fmt.Errorf("postgres: %w", err)

@@ -19,15 +19,17 @@ const (
 	defaultRetryDelay  = time.Minute
 	defaultMaxAttempts = 5
 	defaultPrefetch    = 4
+	poolReserve        = 4
 	defaultExchange    = "vulnmanager.report.received"
 	defaultEventsOut   = "vulnmanager.import.completed"
 	defaultQueue       = "vulnmanager.normalize.report_received"
 )
 
 type Config struct {
-	Addr        string
-	DatabaseURL string
-	WorkerID    queue.WorkerID
+	Addr             string
+	DatabaseURL      string
+	DatabaseMaxConns int32
+	WorkerID         queue.WorkerID
 
 	S3Endpoint  rawread.Endpoint
 	S3AccessKey rawread.AccessKeyID
@@ -103,6 +105,14 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("NORMALIZE_PREFETCH: want a positive integer, got %q", raw))
 		}
 		cfg.Prefetch = value
+	}
+	cfg.DatabaseMaxConns = int32(2*cfg.Prefetch + poolReserve)
+	if raw := getenv("NORMALIZE_DATABASE_MAX_CONNS"); raw != "" {
+		value, err := strconv.ParseInt(raw, 10, 32)
+		if err != nil || value < int64(cfg.DatabaseMaxConns) {
+			errs = append(errs, fmt.Errorf("NORMALIZE_DATABASE_MAX_CONNS: want an integer of at least %d (2 × prefetch + %d), got %q", cfg.DatabaseMaxConns, poolReserve, raw))
+		}
+		cfg.DatabaseMaxConns = int32(value)
 	}
 	if raw := getenv("NORMALIZE_S3_SSL"); raw != "" {
 		value, err := strconv.ParseBool(raw)
