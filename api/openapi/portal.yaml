@@ -1,0 +1,937 @@
+openapi: 3.1.0
+info:
+  title: VulnManager Portal API
+  version: 1.0.0
+  description: |
+    API портала для управления доступом к проектам и просмотра результатов обработки отчётов.
+    Пользователь видит данные проекта только при членстве в нём. Идентификаторы объектов и фильтры
+    не предоставляют доступа без серверной проверки. Все даты и времена указаны в UTC.
+  contact:
+    name: VulnManager
+servers:
+  - url: /
+    description: Тот же адрес, с которого открыт портал
+tags:
+  - name: session
+    description: Вход и текущий пользователь
+  - name: projects
+    description: Проекты и их участники
+  - name: scans
+    description: Импортированные отчёты
+  - name: findings
+    description: Нормализованные находки
+security:
+  - sessionCookie: []
+paths:
+  /api/v1/session/login:
+    get:
+      tags: [session]
+      operationId: login
+      summary: Начать вход через провайдера OpenID Connect
+      description: Создаёт запрос авторизации с защитой state и PKCE и перенаправляет браузер к провайдеру.
+      security: []
+      responses:
+        "302":
+          description: Перенаправление на страницу входа
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+  /api/v1/session/callback:
+    get:
+      tags: [session]
+      operationId: loginCallback
+      summary: Завершить вход через провайдера OpenID Connect
+      description: Параметры ответа и ошибки авторизации возвращает провайдер OpenID Connect.
+      security: []
+      parameters:
+        - name: code
+          in: query
+          description: Код успешной авторизации.
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: error
+          in: query
+          description: Код ошибки провайдера авторизации.
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Сессия создана, перенаправление на портал
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+            Set-Cookie:
+              required: true
+              schema:
+                type: string
+        "400":
+          $ref: '#/components/responses/BadRequest'
+  /api/v1/session:
+    delete:
+      tags: [session]
+      operationId: logout
+      summary: Завершить сессию портала
+      description: Отзывает серверную сессию и удаляет её cookie в браузере.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        "204":
+          description: Сессия завершена
+          headers:
+            Set-Cookie:
+              required: true
+              schema:
+                type: string
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/me:
+    get:
+      tags: [session]
+      operationId: getCurrentUser
+      summary: Получить текущего пользователя и его полномочия
+      description: Возвращает профиль, право создания проектов и CSRF-токен текущей сессии.
+      responses:
+        "200":
+          description: Текущий пользователь
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/projects:
+    get:
+      tags: [projects]
+      operationId: listProjects
+      summary: Получить проекты текущего пользователя
+      description: Возвращает только проекты, в которых пользователь является владельцем или участником.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        "200":
+          description: Страница доступных проектов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectPage'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [projects]
+      operationId: createProject
+      summary: Создать проект
+      description: Доступно пользователю с полномочием создания проектов. Создатель становится владельцем.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProject'
+      responses:
+        "201":
+          description: Проект создан
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "409":
+          $ref: '#/components/responses/Conflict'
+  /api/v1/projects/{project_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [projects]
+      operationId: getProject
+      summary: Получить проект
+      description: Возвращает проект, если пользователь является его владельцем или участником.
+      responses:
+        "200":
+          description: Данные проекта
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+  /api/v1/projects/{project_id}/members:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [projects]
+      operationId: listProjectMembers
+      summary: Получить участников проекта
+      description: Возвращает владельца и участников доступного пользователю проекта.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        "200":
+          description: Страница участников
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberPage'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [projects]
+      operationId: addProjectMember
+      summary: Добавить существующего пользователя в проект
+      description: Доступно владельцу проекта. Пользователь определяется по точному email.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        "201":
+          description: Участник добавлен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectMember'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+  /api/v1/projects/{project_id}/members/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [projects]
+      operationId: removeProjectMember
+      summary: Удалить участника проекта
+      description: Доступно владельцу. Удаление владельца этой операцией не поддерживается.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        "204":
+          description: Участник удалён
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+  /api/v1/projects/{project_id}/scans:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [scans]
+      operationId: listScans
+      summary: Получить сканирования проекта
+      description: Возвращает импорты доступного проекта с возможностью фильтрации.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: tool
+          in: query
+          schema:
+            type: string
+        - name: context
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ScanStatus'
+      responses:
+        "200":
+          description: Страница сканирований
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanPage'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+  /api/v1/projects/{project_id}/scans/{scan_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ScanId'
+    get:
+      tags: [scans]
+      operationId: getScan
+      summary: Получить сканирование и состояние обработки
+      description: Возвращает импорт, принадлежащий доступному пользователю проекту.
+      responses:
+        "200":
+          description: Данные сканирования
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scan'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+  /api/v1/projects/{project_id}/scans/{scan_id}/report:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ScanId'
+    get:
+      tags: [scans]
+      operationId: downloadScanReport
+      summary: Скачать исходный отчёт сканера
+      description: Отчёт возвращается потоково после проверки доступа к проекту.
+      responses:
+        "200":
+          description: Исходный отчёт
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/projects/{project_id}/findings:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [findings]
+      operationId: listFindings
+      summary: Получить отдельные находки проекта
+      description: >-
+        Параметры фильтра применяются одновременно. Точные значения строковых фильтров чувствительны к регистру.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: scan_id
+          in: query
+          description: Идентификатор записи импорта.
+          schema:
+            type: string
+            format: uuid
+        - name: context
+          in: query
+          schema:
+            type: string
+        - name: tool
+          in: query
+          schema:
+            type: string
+        - name: kind
+          in: query
+          schema:
+            $ref: '#/components/schemas/FindingKind'
+        - name: severity
+          in: query
+          schema:
+            $ref: '#/components/schemas/Severity'
+        - name: cwe
+          in: query
+          schema:
+            type: string
+        - name: vulnerability_id
+          in: query
+          schema:
+            type: string
+        - name: rule_id
+          in: query
+          schema:
+            type: string
+        - name: path
+          in: query
+          description: Точный путь к файлу из нормализованной находки.
+          schema:
+            type: string
+        - name: package_name
+          in: query
+          schema:
+            type: string
+        - name: package_version
+          in: query
+          schema:
+            type: string
+        - name: purl
+          in: query
+          schema:
+            type: string
+        - name: cvss_min
+          in: query
+          description: Включительная нижняя граница оценки CVSS любой версии и источника.
+          schema:
+            type: number
+            minimum: 0
+            maximum: 10
+        - name: cvss_max
+          in: query
+          description: Включительная верхняя граница оценки CVSS той же записи, что и cvss_min.
+          schema:
+            type: number
+            minimum: 0
+            maximum: 10
+        - name: detected_from
+          in: query
+          description: Включительная нижняя граница времени обнаружения.
+          schema:
+            type: string
+            format: date-time
+        - name: detected_to
+          in: query
+          description: Исключительная верхняя граница времени обнаружения.
+          schema:
+            type: string
+            format: date-time
+        - name: q
+          in: query
+          description: Поиск без учёта регистра по подстроке названия или описания.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: sort
+          in: query
+          description: Порядок. При равенстве значений используется идентификатор находки.
+          schema:
+            type: string
+            enum: [detected_at_asc, detected_at_desc, severity_asc, severity_desc]
+            default: detected_at_desc
+      responses:
+        "200":
+          description: Страница находок
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingPage'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+  /api/v1/projects/{project_id}/findings/{finding_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/FindingId'
+    get:
+      tags: [findings]
+      operationId: getFinding
+      summary: Получить нормализованную находку и кластер
+      description: Возвращает находку доступного проекта и идентификатор её кластера, если он существует.
+      responses:
+        "200":
+          description: Карточка находки
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Finding'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+  /api/v1/projects/{project_id}/findings/{finding_id}/raw:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/FindingId'
+    get:
+      tags: [findings]
+      operationId: getRawFinding
+      summary: Получить исходную запись находки
+      description: Возвращает сохранённую исходную запись находки доступного проекта.
+      responses:
+        "200":
+          description: Исходное значение JSON находки
+          content:
+            application/json:
+              schema: {}
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+  /api/v1/projects/{project_id}/clusters/{cluster_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: cluster_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [findings]
+      operationId: getCluster
+      summary: Получить кластер и связанные находки
+      description: Возвращает сведения о кластере и страницу его участников в доступном проекте.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        "200":
+          description: Кластер и страница его участников
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cluster'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: portal_session
+      description: Серверная сессия портала. Изменяющие запросы проверяют защиту от CSRF.
+  parameters:
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: Значение csrf_token текущей сессии из ответа GET /api/v1/me.
+      schema:
+        type: string
+        minLength: 1
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Идентификатор проекта внутри тенанта.
+    ScanId:
+      name: scan_id
+      in: path
+      required: true
+      description: UUID записи импорта, а не идентификатор сканера из заголовка X-Scan-Id.
+      schema:
+        type: string
+        format: uuid
+    FindingId:
+      name: finding_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Limit:
+      name: limit
+      in: query
+      description: Максимальное число элементов страницы.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      description: Непрозрачный курсор из предыдущей страницы с теми же фильтрами и сортировкой.
+      schema:
+        type: string
+        minLength: 1
+  responses:
+    BadRequest:
+      description: Некорректный запрос или курсор
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Сессия отсутствует или истекла
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Операция не разрешена или проверка CSRF не пройдена
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Объект не найден или недоступен пользователю
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: Конфликт с текущим состоянием объекта
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unavailable:
+      description: Временная недоступность хранилища отчётов
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          description: Машиночитаемый код ошибки.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+    User:
+      type: object
+      required: [id, name, email]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+    CurrentUser:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          required: [can_create_projects, csrf_token]
+          properties:
+            can_create_projects:
+              type: boolean
+            csrf_token:
+              type: string
+              minLength: 1
+              description: Токен текущей сессии для изменяющих запросов.
+    CreateProject:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          pattern: '^[A-Za-z0-9._-]+$'
+          maxLength: 128
+          description: Уникальный идентификатор проекта внутри тенанта.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 4000
+    Project:
+      type: object
+      required: [id, name, description, owner, created_at, role]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        owner:
+          $ref: '#/components/schemas/User'
+        created_at:
+          type: string
+          format: date-time
+        role:
+          type: string
+          enum: [owner, member]
+    ProjectMember:
+      type: object
+      required: [user, role, added_at]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        role:
+          type: string
+          enum: [owner, member]
+        added_at:
+          type: string
+          format: date-time
+    ScanStatus:
+      type: string
+      enum: [running, completed, failed, partial]
+      description: Состояние импорта. Обработка и кластеризация отражены отдельно.
+    Scan:
+      type: object
+      required: [id, scanner_scan_id, context, tool, status, completeness, started_at, processing_status]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор записи импорта.
+        scanner_scan_id:
+          type: string
+          description: Идентификатор скана, переданный при загрузке или назначенный ingest.
+        context:
+          type: string
+        tool:
+          type: string
+        status:
+          $ref: '#/components/schemas/ScanStatus'
+        completeness:
+          type: string
+          enum: [full, partial]
+        processing_status:
+          type: string
+          enum: [pending, completed]
+          description: Состояние кластеризации по наличию завершённого processing_run.
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+        finding_count:
+          type: [integer, 'null']
+          minimum: 0
+        stats:
+          type: object
+          additionalProperties: true
+    FindingKind:
+      type: string
+      enum: [unknown, sast, dast, sca, secret, iac, container]
+    Severity:
+      type: string
+      enum: [unknown, info, low, medium, high, critical]
+    Finding:
+      type: object
+      required: [id, scan_id, kind, title, description, severity, context, tool, detected_at, cwe, ratings, diagnostics]
+      properties:
+        id:
+          type: string
+          format: uuid
+        scan_id:
+          type: string
+          format: uuid
+        tool_finding_id:
+          type: string
+        context:
+          type: string
+        kind:
+          $ref: '#/components/schemas/FindingKind'
+        title:
+          type: string
+        description:
+          type: string
+        severity:
+          $ref: '#/components/schemas/Severity'
+        severity_raw:
+          type: string
+        rule_id:
+          type: [string, 'null']
+        vulnerability:
+          oneOf:
+            - $ref: '#/components/schemas/VulnerabilityId'
+            - type: 'null'
+        cwe:
+          type: array
+          items:
+            type: string
+        component:
+          oneOf:
+            - $ref: '#/components/schemas/Component'
+            - type: 'null'
+        ratings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Rating'
+        location:
+          type: [object, 'null']
+          description: Нормализованное расположение с полями, зависящими от типа анализа.
+          additionalProperties: true
+        tool:
+          type: string
+        tool_version:
+          type: string
+        detected_at:
+          type: string
+          format: date-time
+        algo_version:
+          type: string
+        diagnostics:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        cluster_id:
+          type: [string, 'null']
+          format: uuid
+          description: Отсутствует до завершения кластеризации или для находки без кластера.
+    VulnerabilityId:
+      type: object
+      required: [source, value]
+      properties:
+        source:
+          type: string
+        value:
+          type: string
+    Component:
+      type: object
+      required: [purl, type, namespace, name, version]
+      properties:
+        purl:
+          type: string
+        type:
+          type: string
+        namespace:
+          type: string
+        name:
+          type: string
+        version:
+          type: string
+    Rating:
+      type: object
+      required: [source, scheme, version, vector, score]
+      properties:
+        source:
+          type: string
+        scheme:
+          type: string
+        version:
+          type: string
+        vector:
+          type: string
+        score:
+          type: number
+    Cluster:
+      type: object
+      required: [id, algo_version, created_at, members, next_cursor]
+      properties:
+        id:
+          type: string
+          format: uuid
+        algo_version:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClusterMember'
+        next_cursor:
+          type: [string, 'null']
+    ClusterMember:
+      type: object
+      required: [finding_id, confidence, reasons, algo_version, decided_at, decided_by]
+      properties:
+        finding_id:
+          type: string
+          format: uuid
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        reasons:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        algo_version:
+          type: string
+        decided_at:
+          type: string
+          format: date-time
+        decided_by:
+          type: string
+          enum: [algo, analyst]
+    ProjectPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+        next_cursor:
+          type: [string, 'null']
+    MemberPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectMember'
+        next_cursor:
+          type: [string, 'null']
+    ScanPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Scan'
+        next_cursor:
+          type: [string, 'null']
+    FindingPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Finding'
+        next_cursor:
+          type: [string, 'null']
