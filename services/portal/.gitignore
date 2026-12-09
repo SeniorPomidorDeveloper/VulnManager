@@ -1,0 +1,13 @@
+/bin/
+/dist/
+/gen/
+*.test
+*.out
+coverage.*
+/debian/.debhelper/
+/debian/vulnmanager-portal/
+/debian/files
+/debian/*.substvars
+/debian/*.debhelper
+/debian/*.debhelper.log
+/debian/debhelper-build-stamp
