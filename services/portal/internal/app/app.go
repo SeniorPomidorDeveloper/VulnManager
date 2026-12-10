@@ -20,6 +20,7 @@ import (
 	"vulnmanager/services/portal/internal/config"
 	"vulnmanager/services/portal/internal/oidc"
 	"vulnmanager/services/portal/internal/portalhttp"
+	"vulnmanager/services/portal/internal/projects"
 	"vulnmanager/services/portal/internal/session"
 	"vulnmanager/services/portal/internal/store"
 )
@@ -80,13 +81,15 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		TTL:    cfg.SessionTTL,
 	}, log)
 	stubs := portalhttp.NewStubs(log)
-	projects := portalhttp.NewProjectGuard(access.NewChecker(persistence), log)
+	roles := access.NewChecker(persistence)
+	projectsHandler := portalhttp.NewProjects(projects.New(persistence, persistence), log)
+	projectGuard := portalhttp.NewProjectGuard(roles, log)
 
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	metrics := portalhttp.NewMetrics(reg)
 
-	mux := portalhttp.Router(handler, stubs, guard, projects, log)
+	mux := portalhttp.Router(handler, projectsHandler, stubs, guard, projectGuard, log)
 	mux.HandleFunc("GET /ping", func(w http.ResponseWriter, _ *http.Request) {
 		if _, err := w.Write([]byte("ok")); err != nil {
 			log.Warn("cannot write ping response", "error", err)
