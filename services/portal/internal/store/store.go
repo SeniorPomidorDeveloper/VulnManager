@@ -285,3 +285,82 @@ func projectFromRow(row db.ListVisibleProjectsRow) projects.Project {
 		},
 	}
 }
+
+func (s *Store) ListMembers(ctx context.Context, tenant, productID string, afterUserID uuid.UUID, limit int) ([]projects.Member, error) {
+	rows, err := s.q.ListProjectMemberships(ctx, db.ListProjectMembershipsParams{
+		TenantID:    tenant,
+		ProductID:   productID,
+		AfterUserID: afterUserID,
+		PageLimit:   int32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list project members: %w", err)
+	}
+	items := make([]projects.Member, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, projects.Member{
+			UserID:      row.UserID,
+			DisplayName: row.DisplayName,
+			Email:       row.Email,
+			IsOwner:     row.IsOwner,
+			AddedAt:     row.AddedAt,
+		})
+	}
+	return items, nil
+}
+
+func (s *Store) ProjectOwner(ctx context.Context, tenant, productID string) (projects.Member, error) {
+	row, err := s.q.ListProjectOwner(ctx, db.ListProjectOwnerParams{TenantID: tenant, ProductID: productID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return projects.Member{}, projects.ErrProjectNotFound
+	}
+	if err != nil {
+		return projects.Member{}, fmt.Errorf("read project owner: %w", err)
+	}
+	return projects.Member{
+		UserID:      row.OwnerID,
+		DisplayName: row.DisplayName,
+		Email:       row.Email,
+		IsOwner:     true,
+		AddedAt:     row.CreatedAt,
+	}, nil
+}
+
+func (s *Store) UserByEmail(ctx context.Context, tenant, email string) (projects.Member, bool, error) {
+	row, err := s.q.FindPortalUserByEmail(ctx, db.FindPortalUserByEmailParams{TenantID: tenant, Lower: email})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return projects.Member{}, false, nil
+	}
+	if err != nil {
+		return projects.Member{}, false, fmt.Errorf("find user by email: %w", err)
+	}
+	return projects.Member{UserID: row.ID, DisplayName: row.DisplayName, Email: row.Email}, true, nil
+}
+
+func (s *Store) AddMember(ctx context.Context, tenant, productID string, userID, addedBy uuid.UUID) (time.Time, bool, error) {
+	row, err := s.q.InsertProjectMember(ctx, db.InsertProjectMemberParams{
+		TenantID:  tenant,
+		ProductID: productID,
+		UserID:    userID,
+		AddedBy:   addedBy,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("insert project member: %w", err)
+	}
+	return row.AddedAt, true, nil
+}
+
+func (s *Store) RemoveMember(ctx context.Context, tenant, productID string, userID uuid.UUID) (bool, error) {
+	deleted, err := s.q.DeleteProjectMember(ctx, db.DeleteProjectMemberParams{
+		TenantID:  tenant,
+		ProductID: productID,
+		UserID:    userID,
+	})
+	if err != nil {
+		return false, fmt.Errorf("delete project member: %w", err)
+	}
+	return deleted > 0, nil
+}
