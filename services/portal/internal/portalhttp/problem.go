@@ -1,0 +1,72 @@
+package portalhttp
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+
+	"vulnmanager/services/portal/gen/api"
+)
+
+const retryAfterSeconds = "5"
+
+type problem struct {
+	status int
+	code   string
+	detail string
+	op     string
+	cause  error
+}
+
+func badRequest(detail string) *problem {
+	return &problem{status: http.StatusBadRequest, code: "bad_request", detail: detail}
+}
+
+func unauthorized(detail string) *problem {
+	return &problem{status: http.StatusUnauthorized, code: "unauthorized", detail: detail}
+}
+
+func forbidden(detail string) *problem {
+	return &problem{status: http.StatusForbidden, code: "forbidden", detail: detail}
+}
+
+func notImplemented(detail string) *problem {
+	return &problem{status: http.StatusNotImplemented, code: "not_implemented", detail: detail}
+}
+
+func internal(op string, err error) *problem {
+	return &problem{status: http.StatusInternalServerError, code: "internal", detail: "internal error", op: op, cause: err}
+}
+
+func fail(w http.ResponseWriter, log *slog.Logger, p *problem) {
+	if p.cause != nil {
+		log.Error("portal request failed", "op", p.op, "error", p.cause)
+	}
+	if p.status == http.StatusServiceUnavailable {
+		w.Header().Set("Retry-After", retryAfterSeconds)
+	}
+	writeProblem(w, log, p.status, p.code, p.detail)
+}
+
+func writeProblem(w http.ResponseWriter, log *slog.Logger, status int, code, detail string) {
+	writeJSON(w, log, status, "application/problem+json", api.Problem{
+		Type:   code,
+		Title:  http.StatusText(status),
+		Status: status,
+		Detail: &detail,
+	})
+}
+
+func writeJSON(w http.ResponseWriter, log *slog.Logger, status int, contentType string, v any) {
+	w.Header().Set("Content-Type", contentType)
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Warn("cannot write response", "error", err)
+	}
+}
+
+func InvalidRequest(log *slog.Logger) func(http.ResponseWriter, *http.Request, error) {
+	return func(w http.ResponseWriter, _ *http.Request, err error) {
+		writeProblem(w, log, http.StatusBadRequest, "bad_request", err.Error())
+	}
+}
