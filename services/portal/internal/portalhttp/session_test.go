@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"vulnmanager/services/portal/gen/api"
+	"vulnmanager/services/portal/internal/access"
 	"vulnmanager/services/portal/internal/auth"
 	"vulnmanager/services/portal/internal/session"
 )
@@ -59,11 +60,39 @@ func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
+func newRouterWithProjects(t *testing.T, login *fakeLogin, sessions *fakeSessions, cookie string, roles map[string]access.Role) http.Handler {
+	t.Helper()
+	guard := NewAuth(sessions, cookie, discardLogger())
+	handler := NewHandler(login, CookieSettings{Name: cookie, TTL: time.Minute}, discardLogger())
+	projects := NewProjectGuard(access.NewChecker(&fakeRoles{roles: roles}), discardLogger())
+	return Router(handler, NewStubs(discardLogger()), guard, projects, discardLogger())
+}
+
 func newRouter(t *testing.T, login *fakeLogin, sessions *fakeSessions, cookie string) http.Handler {
 	t.Helper()
 	guard := NewAuth(sessions, cookie, discardLogger())
 	handler := NewHandler(login, CookieSettings{Name: cookie, TTL: time.Minute}, discardLogger())
-	return Router(handler, NewStubs(discardLogger()), guard, discardLogger())
+	return Router(handler, NewStubs(discardLogger()), guard, newProjectGuard(t), discardLogger())
+}
+
+func TestProjectRoutesGoThroughAccessGuard(t *testing.T) {
+	userID := uuid.New()
+	sessions := &fakeSessions{sessions: map[string]auth.Session{
+		"good": {TenantID: "acme", UserID: userID, CSRFToken: "csrf-value"},
+	}}
+	h := newRouterWithProjects(t, &fakeLogin{}, sessions, "portal_session", map[string]access.Role{"shop": access.RoleMember})
+
+	allowed := httptest.NewRequest(http.MethodGet, "/api/v1/projects/shop/findings", nil)
+	allowed.AddCookie(&http.Cookie{Name: "portal_session", Value: "good"})
+	if rec := serve(t, h, allowed); rec.Code != http.StatusNotImplemented {
+		t.Fatalf("member on own project = %d, want 501 from stub", rec.Code)
+	}
+
+	denied := httptest.NewRequest(http.MethodGet, "/api/v1/projects/other/findings", nil)
+	denied.AddCookie(&http.Cookie{Name: "portal_session", Value: "good"})
+	if rec := serve(t, h, denied); rec.Code != http.StatusForbidden {
+		t.Fatalf("member on foreign project = %d, want 403", rec.Code)
+	}
 }
 
 func serve(t *testing.T, h http.Handler, req *http.Request) *httptest.ResponseRecorder {

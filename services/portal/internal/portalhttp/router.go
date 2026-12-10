@@ -9,12 +9,15 @@ import (
 	"vulnmanager/services/portal/gen/api"
 )
 
-func Router(handler *Handler, stubs *Stubs, guard *Auth, log *slog.Logger) *http.ServeMux {
+func Router(handler *Handler, stubs *Stubs, guard *Auth, projects *ProjectGuard, log *slog.Logger) *http.ServeMux {
 	mux := http.NewServeMux()
 	api.HandlerWithOptions(combined{handler: handler, stubs: stubs}, api.StdHTTPServerOptions{
 		BaseRouter:       mux,
 		ErrorHandlerFunc: InvalidRequest(log),
-		Middlewares:      []api.MiddlewareFunc{guard.RequireUnlessPublic},
+		Middlewares: []api.MiddlewareFunc{
+			projects.Require,
+			guard.RequireUnlessPublic,
+		},
 	})
 	return mux
 }
