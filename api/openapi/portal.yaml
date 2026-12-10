@@ -739,10 +739,12 @@ components:
           type: string
           format: date-time
         finished_at:
-          type: [string, 'null']
+          type: string
+          nullable: true
           format: date-time
         finding_count:
-          type: [integer, 'null']
+          type: integer
+          nullable: true
           minimum: 0
         stats:
           type: object
@@ -778,25 +780,25 @@ components:
         severity_raw:
           type: string
         rule_id:
-          type: [string, 'null']
+          type: string
+          nullable: true
         vulnerability:
-          oneOf:
-            - $ref: '#/components/schemas/VulnerabilityId'
-            - type: 'null'
+          $ref: '#/components/schemas/VulnerabilityId'
+          nullable: true
         cwe:
           type: array
           items:
             type: string
         component:
-          oneOf:
-            - $ref: '#/components/schemas/Component'
-            - type: 'null'
+          $ref: '#/components/schemas/Component'
+          nullable: true
         ratings:
           type: array
           items:
             $ref: '#/components/schemas/Rating'
         location:
-          type: [object, 'null']
+          type: object
+          nullable: true
           description: Нормализованное расположение с полями, зависящими от типа анализа.
           additionalProperties: true
         tool:
@@ -814,7 +816,8 @@ components:
             type: object
             additionalProperties: true
         cluster_id:
-          type: [string, 'null']
+          type: string
+          nullable: true
           format: uuid
           description: Отсутствует до завершения кластеризации или для находки без кластера.
     VulnerabilityId:
@@ -870,7 +873,8 @@ components:
           items:
             $ref: '#/components/schemas/ClusterMember'
         next_cursor:
-          type: [string, 'null']
+          type: string
+          nullable: true
     ClusterMember:
       type: object
       required: [finding_id, confidence, reasons, algo_version, decided_at, decided_by]
@@ -904,7 +908,8 @@ components:
           items:
             $ref: '#/components/schemas/Project'
         next_cursor:
-          type: [string, 'null']
+          type: string
+          nullable: true
     MemberPage:
       type: object
       required: [items, next_cursor]
@@ -914,7 +919,8 @@ components:
           items:
             $ref: '#/components/schemas/ProjectMember'
         next_cursor:
-          type: [string, 'null']
+          type: string
+          nullable: true
     ScanPage:
       type: object
       required: [items, next_cursor]
@@ -924,7 +930,8 @@ components:
           items:
             $ref: '#/components/schemas/Scan'
         next_cursor:
-          type: [string, 'null']
+          type: string
+          nullable: true
     FindingPage:
       type: object
       required: [items, next_cursor]
@@ -934,4 +941,5 @@ components:
           items:
             $ref: '#/components/schemas/Finding'
         next_cursor:
-          type: [string, 'null']
+          type: string
+          nullable: true
