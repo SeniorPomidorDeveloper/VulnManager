@@ -9,6 +9,7 @@ require (
 	github.com/oapi-codegen/runtime v1.1.2
 	github.com/prometheus/client_golang v1.20.5
 	golang.org/x/oauth2 v0.28.0
+	vulnmanager/modules/model v0.0.0
 )
 
 require (

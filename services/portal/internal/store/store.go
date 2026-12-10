@@ -10,9 +10,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"vulnmanager/modules/model"
 	"vulnmanager/services/portal/gen/db"
 	"vulnmanager/services/portal/internal/access"
 	"vulnmanager/services/portal/internal/auth"
+	"vulnmanager/services/portal/internal/projects"
 )
 
 var (
@@ -176,5 +178,110 @@ func (s *Store) ProjectRole(ctx context.Context, tenant, productID string, userI
 		return access.RoleMember, nil
 	default:
 		return access.RoleNone, nil
+	}
+}
+
+func (s *Store) ListVisibleProjects(ctx context.Context, tenant string, userID uuid.UUID, afterProductID string, limit int) ([]projects.Project, error) {
+	rows, err := s.q.ListVisibleProjects(ctx, db.ListVisibleProjectsParams{
+		TenantID:       tenant,
+		UserID:         userID,
+		AfterProductID: afterProductID,
+		PageLimit:      int32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list visible projects: %w", err)
+	}
+	items := make([]projects.Project, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, projectFromRow(row))
+	}
+	return items, nil
+}
+
+func (s *Store) VisibleProject(ctx context.Context, tenant, productID string, userID uuid.UUID) (projects.Project, bool, error) {
+	row, err := s.q.GetVisibleProject(ctx, db.GetVisibleProjectParams{
+		TenantID:  tenant,
+		ProductID: productID,
+		UserID:    userID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return projects.Project{}, false, nil
+	}
+	if err != nil {
+		return projects.Project{}, false, fmt.Errorf("read visible project: %w", err)
+	}
+	return projectFromRow(db.ListVisibleProjectsRow(row)), true, nil
+}
+
+func (s *Store) CreateProject(ctx context.Context, tenant string, owner uuid.UUID, in projects.CreateInput) (projects.Project, error) {
+	scope, err := model.NewScope(model.TenantID(tenant), model.ProductID(in.ProductID), "")
+	if err != nil {
+		return projects.Project{}, fmt.Errorf("build scope: %w", err)
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return projects.Project{}, fmt.Errorf("begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	q := db.New(tx)
+	productCreated, err := q.InsertProduct(ctx, db.InsertProductParams{
+		TenantID: tenant,
+		ID:       in.ProductID,
+		ScopeKey: string(scope.Key()),
+	})
+	if err != nil {
+		return projects.Project{}, fmt.Errorf("insert product: %w", err)
+	}
+	if productCreated == 0 {
+		return projects.Project{}, projects.ErrProjectExists
+	}
+
+	projectCreated, err := q.InsertPortalProject(ctx, db.InsertPortalProjectParams{
+		TenantID:    tenant,
+		ProductID:   in.ProductID,
+		Name:        in.Name,
+		Description: in.Description,
+		OwnerID:     owner,
+	})
+	if err != nil {
+		return projects.Project{}, fmt.Errorf("insert portal project: %w", err)
+	}
+	if projectCreated == 0 {
+		return projects.Project{}, projects.ErrProjectExists
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return projects.Project{}, fmt.Errorf("commit project: %w", err)
+	}
+
+	project, found, err := s.VisibleProject(ctx, tenant, in.ProductID, owner)
+	if err != nil {
+		return projects.Project{}, err
+	}
+	if !found {
+		return projects.Project{}, projects.ErrProjectNotFound
+	}
+	return project, nil
+}
+
+func projectFromRow(row db.ListVisibleProjectsRow) projects.Project {
+	role := projects.ProjectRoleMember
+	if row.IsOwner {
+		role = projects.ProjectRoleOwner
+	}
+	return projects.Project{
+		ProductID:   row.ProductID,
+		Name:        row.Name,
+		Description: row.Description,
+		CreatedAt:   row.CreatedAt,
+		Role:        role,
+		Owner: projects.Member{
+			UserID:      row.OwnerID,
+			DisplayName: row.OwnerName,
+			Email:       row.OwnerEmail,
+			IsOwner:     true,
+		},
 	}
 }
