@@ -1,0 +1,116 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	defaultAddr       = ":8083"
+	defaultTenant     = "local"
+	defaultSessionTTL = 12 * time.Hour
+	defaultCookieName = "portal_session"
+	defaultOIDCScope  = "openid profile email"
+
+	defaultDatabaseMaxConns = 4
+)
+
+type Config struct {
+	Addr             string
+	DatabaseURL      string
+	DatabaseMaxConns int32
+	Tenant           string
+
+	PublicURL        string
+	OIDCIssuer       string
+	OIDCClientID     string
+	OIDCClientSecret string
+	OIDCRedirectURL  string
+	OIDCScopes       string
+	CookieName       string
+	CookieSecure     bool
+	SessionTTL       time.Duration
+	LoginFlowTTL     time.Duration
+}
+
+func Load(getenv func(string) string) (Config, error) {
+	cfg := Config{
+		Addr:        withDefault(getenv("PORTAL_ADDR"), defaultAddr),
+		DatabaseURL: getenv("PORTAL_DATABASE_URL"),
+		Tenant:      withDefault(getenv("PORTAL_TENANT"), defaultTenant),
+
+		PublicURL:        strings.TrimSuffix(getenv("PORTAL_PUBLIC_URL"), "/"),
+		OIDCIssuer:       strings.TrimSuffix(getenv("PORTAL_OIDC_ISSUER"), "/"),
+		OIDCClientID:     getenv("PORTAL_OIDC_CLIENT_ID"),
+		OIDCClientSecret: getenv("PORTAL_OIDC_CLIENT_SECRET"),
+		OIDCScopes:       withDefault(getenv("PORTAL_OIDC_SCOPES"), defaultOIDCScope),
+		CookieName:       withDefault(getenv("PORTAL_COOKIE_NAME"), defaultCookieName),
+		SessionTTL:       defaultSessionTTL,
+		LoginFlowTTL:     10 * time.Minute,
+	}
+
+	var errs []error
+	for name, value := range map[string]string{
+		"PORTAL_DATABASE_URL":       cfg.DatabaseURL,
+		"PORTAL_PUBLIC_URL":         cfg.PublicURL,
+		"PORTAL_OIDC_ISSUER":        cfg.OIDCIssuer,
+		"PORTAL_OIDC_CLIENT_ID":     cfg.OIDCClientID,
+		"PORTAL_OIDC_CLIENT_SECRET": cfg.OIDCClientSecret,
+	} {
+		if value == "" {
+			errs = append(errs, fmt.Errorf("%s is required", name))
+		}
+	}
+
+	if cfg.PublicURL != "" {
+		if _, err := url.ParseRequestURI(cfg.PublicURL); err != nil {
+			errs = append(errs, fmt.Errorf("PORTAL_PUBLIC_URL: %w", err))
+		}
+	}
+	cfg.OIDCRedirectURL = cfg.PublicURL + "/api/v1/session/callback"
+
+	if raw := getenv("PORTAL_DATABASE_MAX_CONNS"); raw != "" {
+		value, err := strconv.ParseInt(raw, 10, 32)
+		if err != nil || value <= 0 {
+			errs = append(errs, fmt.Errorf("PORTAL_DATABASE_MAX_CONNS: want a positive integer, got %q", raw))
+		}
+		cfg.DatabaseMaxConns = int32(value)
+	} else {
+		cfg.DatabaseMaxConns = defaultDatabaseMaxConns
+	}
+
+	if raw := getenv("PORTAL_SESSION_TTL"); raw != "" {
+		value, err := time.ParseDuration(raw)
+		if err != nil || value <= 0 {
+			errs = append(errs, fmt.Errorf("PORTAL_SESSION_TTL: want a positive duration, got %q", raw))
+		}
+		cfg.SessionTTL = value
+	}
+	if raw := getenv("PORTAL_LOGIN_FLOW_TTL"); raw != "" {
+		value, err := time.ParseDuration(raw)
+		if err != nil || value <= 0 {
+			errs = append(errs, fmt.Errorf("PORTAL_LOGIN_FLOW_TTL: want a positive duration, got %q", raw))
+		}
+		cfg.LoginFlowTTL = value
+	}
+	if raw := getenv("PORTAL_COOKIE_SECURE"); raw != "" {
+		value, err := strconv.ParseBool(raw)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("PORTAL_COOKIE_SECURE: %w", err))
+		}
+		cfg.CookieSecure = value
+	}
+
+	return cfg, errors.Join(errs...)
+}
+
+func withDefault(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return value
+}
