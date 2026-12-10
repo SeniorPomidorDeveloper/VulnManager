@@ -213,3 +213,137 @@ func normalizeDescription(raw string) (string, error) {
 	}
 	return description, nil
 }
+
+func (s *Service) Members(ctx context.Context, sess auth.Session, productID, cursor string, limit int) (Page[Member], error) {
+	if _, err := s.requireProject(ctx, sess, productID); err != nil {
+		return Page[Member]{}, err
+	}
+	limit = clampLimit(limit)
+	after, err := decodeUUIDCursor(cursor)
+	if err != nil {
+		return Page[Member]{}, err
+	}
+
+	owner, err := s.store.ProjectOwner(ctx, sess.TenantID, productID)
+	if err != nil {
+		return Page[Member]{}, fmt.Errorf("read project owner: %w", err)
+	}
+	owner.IsOwner = true
+
+	items := make([]Member, 0, limit+1)
+	items = append(items, owner)
+	members, err := s.store.ListMembers(ctx, sess.TenantID, productID, after, limit+1)
+	if err != nil {
+		return Page[Member]{}, fmt.Errorf("list project members: %w", err)
+	}
+	page := Page[Member]{}
+	if len(members) > limit {
+		members = members[:limit]
+		page.NextCursor = encodeUUIDCursor(members[len(members)-1].UserID)
+	}
+	items = append(items, members...)
+	page.Items = items
+	return page, nil
+}
+
+func (s *Service) AddMember(ctx context.Context, sess auth.Session, productID, email string) (Member, error) {
+	if err := s.requireOwner(ctx, sess, productID); err != nil {
+		return Member{}, err
+	}
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return Member{}, ErrMemberNotFound
+	}
+
+	target, found, err := s.store.UserByEmail(ctx, sess.TenantID, email)
+	if err != nil {
+		return Member{}, fmt.Errorf("find user by email: %w", err)
+	}
+	if !found {
+		return Member{}, ErrMemberNotFound
+	}
+	if target.IsOwner {
+		return Member{}, ErrOwnerRemoval
+	}
+
+	addedAt, added, err := s.store.AddMember(ctx, sess.TenantID, productID, target.UserID, sess.UserID)
+	if err != nil {
+		return Member{}, fmt.Errorf("add member: %w", err)
+	}
+	if !added {
+		return Member{}, ErrOwnerRemoval
+	}
+	return Member{
+		UserID:      target.UserID,
+		DisplayName: target.DisplayName,
+		Email:       target.Email,
+		AddedAt:     addedAt,
+	}, nil
+}
+
+func (s *Service) RemoveMember(ctx context.Context, sess auth.Session, productID string, userID uuid.UUID) error {
+	if err := s.requireOwner(ctx, sess, productID); err != nil {
+		return err
+	}
+	owner, err := s.store.ProjectOwner(ctx, sess.TenantID, productID)
+	if err != nil {
+		return fmt.Errorf("read project owner: %w", err)
+	}
+	if owner.UserID == userID {
+		return ErrOwnerRemoval
+	}
+
+	removed, err := s.store.RemoveMember(ctx, sess.TenantID, productID, userID)
+	if err != nil {
+		return fmt.Errorf("remove member: %w", err)
+	}
+	if !removed {
+		return ErrProjectNotFound
+	}
+	return nil
+}
+
+func (s *Service) requireProject(ctx context.Context, sess auth.Session, productID string) (access.Grant, error) {
+	role, err := s.roles.ProjectRole(ctx, sess.TenantID, productID, sess.UserID)
+	if err != nil {
+		return access.Grant{}, fmt.Errorf("resolve project role: %w", err)
+	}
+	if !role.CanRead() {
+		return access.Grant{}, ErrProjectNotFound
+	}
+	return access.Grant{Role: role, TenantID: sess.TenantID, ProductID: productID, UserID: sess.UserID}, nil
+}
+
+func (s *Service) requireOwner(ctx context.Context, sess auth.Session, productID string) error {
+	grant, err := s.requireProject(ctx, sess, productID)
+	if err != nil {
+		return err
+	}
+	if !grant.Role.CanManage() {
+		return ErrNotOwner
+	}
+	return nil
+}
+
+func encodeUUIDCursor(id uuid.UUID) string {
+	return base64.RawURLEncoding.EncodeToString([]byte("u:" + id.String()))
+}
+
+func decodeUUIDCursor(cursor string) (uuid.UUID, error) {
+	if cursor == "" {
+		return uuid.Nil, nil
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return uuid.Nil, ErrInvalidCursor
+	}
+	value, ok := strings.CutPrefix(string(raw), "u:")
+	if !ok {
+		return uuid.Nil, ErrInvalidCursor
+	}
+	id, err := uuid.Parse(value)
+	if err != nil {
+		return uuid.Nil, ErrInvalidCursor
+	}
+	return id, nil
+}
