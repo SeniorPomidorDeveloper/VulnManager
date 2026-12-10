@@ -30,6 +30,14 @@ func forbidden(detail string) *problem {
 	return &problem{status: http.StatusForbidden, code: "forbidden", detail: detail}
 }
 
+func notFound(detail string) *problem {
+	return &problem{status: http.StatusNotFound, code: "not_found", detail: detail}
+}
+
+func conflict(detail string) *problem {
+	return &problem{status: http.StatusConflict, code: "conflict", detail: detail}
+}
+
 func notImplemented(detail string) *problem {
 	return &problem{status: http.StatusNotImplemented, code: "not_implemented", detail: detail}
 }

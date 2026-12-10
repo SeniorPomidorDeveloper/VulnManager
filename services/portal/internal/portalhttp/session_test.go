@@ -65,14 +65,14 @@ func newRouterWithProjects(t *testing.T, login *fakeLogin, sessions *fakeSession
 	guard := NewAuth(sessions, cookie, discardLogger())
 	handler := NewHandler(login, CookieSettings{Name: cookie, TTL: time.Minute}, discardLogger())
 	projects := NewProjectGuard(access.NewChecker(&fakeRoles{roles: roles}), discardLogger())
-	return Router(handler, NewStubs(discardLogger()), guard, projects, discardLogger())
+	return Router(handler, NewProjects(&fakeProjects{}, discardLogger()), NewStubs(discardLogger()), guard, projects, discardLogger())
 }
 
 func newRouter(t *testing.T, login *fakeLogin, sessions *fakeSessions, cookie string) http.Handler {
 	t.Helper()
 	guard := NewAuth(sessions, cookie, discardLogger())
 	handler := NewHandler(login, CookieSettings{Name: cookie, TTL: time.Minute}, discardLogger())
-	return Router(handler, NewStubs(discardLogger()), guard, newProjectGuard(t), discardLogger())
+	return Router(handler, NewProjects(&fakeProjects{}, discardLogger()), NewStubs(discardLogger()), guard, newProjectGuard(t), discardLogger())
 }
 
 func TestProjectRoutesGoThroughAccessGuard(t *testing.T) {
@@ -239,18 +239,18 @@ func TestLogoutRevokesAndClearsCookie(t *testing.T) {
 	}
 }
 
-func TestUnimplementedEndpointReturnsNotImplemented(t *testing.T) {
+func TestStubbedProjectEndpointIsForbiddenWithoutRole(t *testing.T) {
 	sessions := &fakeSessions{sessions: map[string]auth.Session{
 		"good": {UserID: uuid.New(), CSRFToken: "csrf-value"},
 	}}
 	h := newRouter(t, &fakeLogin{}, sessions, "portal_session")
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/projects", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/projects/shop/scans", nil)
 	req.AddCookie(&http.Cookie{Name: "portal_session", Value: "good"})
 	rec := serve(t, h, req)
 
-	if rec.Code != http.StatusNotImplemented {
-		t.Fatalf("status = %d, want 501", rec.Code)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403: the test router grants no project roles", rec.Code)
 	}
 }
 

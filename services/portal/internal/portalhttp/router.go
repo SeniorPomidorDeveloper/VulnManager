@@ -9,13 +9,13 @@ import (
 	"vulnmanager/services/portal/gen/api"
 )
 
-func Router(handler *Handler, stubs *Stubs, guard *Auth, projects *ProjectGuard, log *slog.Logger) *http.ServeMux {
+func Router(handler *Handler, projectsHandler *Projects, stubs *Stubs, guard *Auth, projectGuard *ProjectGuard, log *slog.Logger) *http.ServeMux {
 	mux := http.NewServeMux()
-	api.HandlerWithOptions(combined{handler: handler, stubs: stubs}, api.StdHTTPServerOptions{
+	api.HandlerWithOptions(combined{handler: handler, projects: projectsHandler, stubs: stubs}, api.StdHTTPServerOptions{
 		BaseRouter:       mux,
 		ErrorHandlerFunc: InvalidRequest(log),
 		Middlewares: []api.MiddlewareFunc{
-			projects.Require,
+			projectGuard.Require,
 			guard.RequireUnlessPublic,
 		},
 	})
@@ -23,8 +23,9 @@ func Router(handler *Handler, stubs *Stubs, guard *Auth, projects *ProjectGuard,
 }
 
 type combined struct {
-	handler *Handler
-	stubs   *Stubs
+	handler  *Handler
+	projects *Projects
+	stubs    *Stubs
 }
 
 func (c combined) Login(w http.ResponseWriter, r *http.Request) {
@@ -44,27 +45,27 @@ func (c combined) GetCurrentUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c combined) ListProjects(w http.ResponseWriter, r *http.Request, params api.ListProjectsParams) {
-	c.stubs.ListProjects(w, r, params)
+	c.projects.List(w, r, params)
 }
 
 func (c combined) CreateProject(w http.ResponseWriter, r *http.Request, params api.CreateProjectParams) {
-	c.stubs.CreateProject(w, r, params)
+	c.projects.Create(w, r, params)
 }
 
 func (c combined) GetProject(w http.ResponseWriter, r *http.Request, projectID api.ProjectId) {
-	c.stubs.GetProject(w, r, projectID)
+	c.projects.Get(w, r, projectID)
 }
 
 func (c combined) ListProjectMembers(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, params api.ListProjectMembersParams) {
-	c.stubs.ListProjectMembers(w, r, projectID, params)
+	c.projects.Members(w, r, projectID, params)
 }
 
 func (c combined) AddProjectMember(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, params api.AddProjectMemberParams) {
-	c.stubs.AddProjectMember(w, r, projectID, params)
+	c.projects.AddMember(w, r, projectID, params)
 }
 
 func (c combined) RemoveProjectMember(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, userID openapi_types.UUID, params api.RemoveProjectMemberParams) {
-	c.stubs.RemoveProjectMember(w, r, projectID, userID, params)
+	c.projects.RemoveMember(w, r, projectID, userID, params)
 }
 
 func (c combined) ListScans(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, params api.ListScansParams) {

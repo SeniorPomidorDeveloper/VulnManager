@@ -17,30 +17,6 @@ func NewStubs(log *slog.Logger) *Stubs {
 	return &Stubs{log: log}
 }
 
-func (s *Stubs) ListProjects(w http.ResponseWriter, _ *http.Request, _ api.ListProjectsParams) {
-	s.pending(w, "projects")
-}
-
-func (s *Stubs) CreateProject(w http.ResponseWriter, _ *http.Request, _ api.CreateProjectParams) {
-	s.pending(w, "create project")
-}
-
-func (s *Stubs) GetProject(w http.ResponseWriter, _ *http.Request, _ api.ProjectId) {
-	s.pending(w, "get project")
-}
-
-func (s *Stubs) ListProjectMembers(w http.ResponseWriter, _ *http.Request, _ api.ProjectId, _ api.ListProjectMembersParams) {
-	s.pending(w, "list project members")
-}
-
-func (s *Stubs) AddProjectMember(w http.ResponseWriter, _ *http.Request, _ api.ProjectId, _ api.AddProjectMemberParams) {
-	s.pending(w, "add project member")
-}
-
-func (s *Stubs) RemoveProjectMember(w http.ResponseWriter, _ *http.Request, _ api.ProjectId, _ openapi_types.UUID, _ api.RemoveProjectMemberParams) {
-	s.pending(w, "remove project member")
-}
-
 func (s *Stubs) ListScans(w http.ResponseWriter, _ *http.Request, _ api.ProjectId, _ api.ListScansParams) {
 	s.pending(w, "list scans")
 }
