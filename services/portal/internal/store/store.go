@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"vulnmanager/services/portal/gen/db"
+	"vulnmanager/services/portal/internal/access"
 	"vulnmanager/services/portal/internal/auth"
 )
 
@@ -154,4 +155,26 @@ func (s *Store) RevokeSession(ctx context.Context, tokenHash string) error {
 		return fmt.Errorf("revoke portal session: %w", err)
 	}
 	return nil
+}
+
+func (s *Store) ProjectRole(ctx context.Context, tenant, productID string, userID uuid.UUID) (access.Role, error) {
+	row, err := s.q.GetPortalProjectRole(ctx, db.GetPortalProjectRoleParams{
+		TenantID:  tenant,
+		ProductID: productID,
+		UserID:    userID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return access.RoleNone, nil
+	}
+	if err != nil {
+		return access.RoleNone, fmt.Errorf("get project role: %w", err)
+	}
+	switch {
+	case row.IsOwner:
+		return access.RoleOwner, nil
+	case row.IsMember:
+		return access.RoleMember, nil
+	default:
+		return access.RoleNone, nil
+	}
 }
