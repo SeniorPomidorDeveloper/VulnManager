@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
 	"vulnmanager/services/portal/gen/api"
 	"vulnmanager/services/portal/internal/auth"
 	"vulnmanager/services/portal/internal/findings"
@@ -13,15 +15,17 @@ import (
 
 type FindingService interface {
 	List(ctx context.Context, sess auth.Session, productID string, filter findings.Filter, sort findings.Sort, cursor string, limit int) (findings.Page, error)
+	Get(ctx context.Context, sess auth.Session, productID string, id openapi_types.UUID) (findings.Finding, error)
 }
 
 type Findings struct {
 	service FindingService
+	card    FindingCardService
 	log     *slog.Logger
 }
 
 func NewFindings(service FindingService, log *slog.Logger) *Findings {
-	return &Findings{service: service, log: log}
+	return &Findings{service: service, log: log, card: service}
 }
 
 func (h *Findings) List(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, params api.ListFindingsParams) {

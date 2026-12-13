@@ -9,9 +9,9 @@ import (
 	"vulnmanager/services/portal/gen/api"
 )
 
-func Router(handler *Handler, projectsHandler *Projects, scansHandler *Scans, findingsHandler *Findings, stubs *Stubs, guard *Auth, projectGuard *ProjectGuard, log *slog.Logger) *http.ServeMux {
+func Router(handler *Handler, projectsHandler *Projects, scansHandler *Scans, findingsHandler *Findings, clustersHandler *Clusters, stubs *Stubs, guard *Auth, projectGuard *ProjectGuard, log *slog.Logger) *http.ServeMux {
 	mux := http.NewServeMux()
-	api.HandlerWithOptions(combined{handler: handler, projects: projectsHandler, scans: scansHandler, findings: findingsHandler, stubs: stubs}, api.StdHTTPServerOptions{
+	api.HandlerWithOptions(combined{handler: handler, projects: projectsHandler, scans: scansHandler, findings: findingsHandler, clusters: clustersHandler, stubs: stubs}, api.StdHTTPServerOptions{
 		BaseRouter:       mux,
 		ErrorHandlerFunc: InvalidRequest(log),
 		Middlewares: []api.MiddlewareFunc{
@@ -27,6 +27,7 @@ type combined struct {
 	projects *Projects
 	scans    *Scans
 	findings *Findings
+	clusters *Clusters
 	stubs    *Stubs
 }
 
@@ -87,7 +88,7 @@ func (c combined) ListFindings(w http.ResponseWriter, r *http.Request, projectID
 }
 
 func (c combined) GetFinding(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, findingID api.FindingId) {
-	c.stubs.GetFinding(w, r, projectID, findingID)
+	c.findings.GetByID(w, r, projectID, findingID)
 }
 
 func (c combined) GetRawFinding(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, findingID api.FindingId) {
@@ -95,5 +96,5 @@ func (c combined) GetRawFinding(w http.ResponseWriter, r *http.Request, projectI
 }
 
 func (c combined) GetCluster(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, clusterID openapi_types.UUID, params api.GetClusterParams) {
-	c.stubs.GetCluster(w, r, projectID, clusterID, params)
+	c.clusters.Get(w, r, projectID, clusterID, params)
 }

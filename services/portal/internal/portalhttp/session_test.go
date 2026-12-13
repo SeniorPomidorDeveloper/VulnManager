@@ -65,14 +65,14 @@ func newRouterWithProjects(t *testing.T, login *fakeLogin, sessions *fakeSession
 	guard := NewAuth(sessions, cookie, discardLogger())
 	handler := NewHandler(login, CookieSettings{Name: cookie, TTL: time.Minute}, discardLogger())
 	projects := NewProjectGuard(access.NewChecker(&fakeRoles{roles: roles}), discardLogger())
-	return Router(handler, NewProjects(&fakeProjects{}, discardLogger()), NewScans(&fakeScans{}, discardLogger()), NewFindings(&fakeFindings{}, discardLogger()), NewStubs(discardLogger()), guard, projects, discardLogger())
+	return Router(handler, NewProjects(&fakeProjects{}, discardLogger()), NewScans(&fakeScans{}, discardLogger()), NewFindings(&fakeFindings{}, discardLogger()), NewClusters(&fakeClusters{}, discardLogger()), NewStubs(discardLogger()), guard, projects, discardLogger())
 }
 
 func newRouter(t *testing.T, login *fakeLogin, sessions *fakeSessions, cookie string) http.Handler {
 	t.Helper()
 	guard := NewAuth(sessions, cookie, discardLogger())
 	handler := NewHandler(login, CookieSettings{Name: cookie, TTL: time.Minute}, discardLogger())
-	return Router(handler, NewProjects(&fakeProjects{}, discardLogger()), NewScans(&fakeScans{}, discardLogger()), NewFindings(&fakeFindings{}, discardLogger()), NewStubs(discardLogger()), guard, newProjectGuard(t), discardLogger())
+	return Router(handler, NewProjects(&fakeProjects{}, discardLogger()), NewScans(&fakeScans{}, discardLogger()), NewFindings(&fakeFindings{}, discardLogger()), NewClusters(&fakeClusters{}, discardLogger()), NewStubs(discardLogger()), guard, newProjectGuard(t), discardLogger())
 }
 
 func TestProjectRoutesGoThroughAccessGuard(t *testing.T) {
