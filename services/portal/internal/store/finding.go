@@ -155,11 +155,11 @@ func (s *Store) ListFindingIDs(ctx context.Context, tenant, productID string, fi
 	}
 }
 
-func (s *Store) FindingsByIDs(ctx context.Context, tenant string, ids []uuid.UUID) ([]findings.Finding, error) {
+func (s *Store) FindingsByIDs(ctx context.Context, tenant, productID string, ids []uuid.UUID) ([]findings.Finding, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	rows, err := s.q.ListFindingsByIDs(ctx, db.ListFindingsByIDsParams{TenantID: tenant, Ids: ids})
+	rows, err := s.q.ListFindingsByIDs(ctx, db.ListFindingsByIDsParams{TenantID: tenant, ProductID: productID, Ids: ids})
 	if err != nil {
 		return nil, fmt.Errorf("read findings: %w", err)
 	}
@@ -214,9 +214,7 @@ func findingFromRow(row db.ListFindingsByIDsRow) findings.Finding {
 			Version:   row.Version.String,
 		}
 	}
-	if row.Ratings != nil {
-		finding.Ratings = decodeRatings(row.Ratings)
-	}
+	finding.Ratings = decodeRatings(row.Ratings)
 	return finding
 }
 
@@ -258,13 +256,12 @@ func decodeProvenance(raw []byte) string {
 	return value.ToolVersion
 }
 
-func decodeRatings(raw any) []findings.Rating {
-	encoded, ok := raw.([]byte)
-	if !ok || len(encoded) == 0 {
+func decodeRatings(raw string) []findings.Rating {
+	if raw == "" {
 		return nil
 	}
 	var value []findings.Rating
-	if err := json.Unmarshal(encoded, &value); err != nil {
+	if err := json.Unmarshal([]byte(raw), &value); err != nil {
 		return nil
 	}
 	return value

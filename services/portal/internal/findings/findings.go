@@ -252,7 +252,7 @@ func clampLimit(limit int) int {
 
 type Store interface {
 	ListFindingIDs(ctx context.Context, tenant, productID string, filter Filter, sort Sort, after Cursor, limit int) ([]uuid.UUID, error)
-	FindingsByIDs(ctx context.Context, tenant string, ids []uuid.UUID) ([]Finding, error)
+	FindingsByIDs(ctx context.Context, tenant, productID string, ids []uuid.UUID) ([]Finding, error)
 }
 
 type Service struct {
@@ -287,7 +287,7 @@ func (s *Service) List(ctx context.Context, sess auth.Session, productID string,
 		return page, nil
 	}
 
-	findings, err := s.store.FindingsByIDs(ctx, sess.TenantID, ids)
+	findings, err := s.store.FindingsByIDs(ctx, sess.TenantID, productID, ids)
 	if err != nil {
 		return Page{}, fmt.Errorf("read findings: %w", err)
 	}
@@ -297,6 +297,17 @@ func (s *Service) List(ctx context.Context, sess auth.Session, productID string,
 		page.NextCursor = EncodeCursor(sort, ordered[len(ordered)-1])
 	}
 	return page, nil
+}
+
+func (s *Service) Get(ctx context.Context, sess auth.Session, productID string, id uuid.UUID) (Finding, error) {
+	items, err := s.store.FindingsByIDs(ctx, sess.TenantID, productID, []uuid.UUID{id})
+	if err != nil {
+		return Finding{}, fmt.Errorf("read finding: %w", err)
+	}
+	if len(items) == 0 {
+		return Finding{}, ErrNotFound
+	}
+	return items[0], nil
 }
 
 func orderByIDs(findings []Finding, ids []uuid.UUID) []Finding {

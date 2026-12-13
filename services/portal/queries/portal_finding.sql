@@ -209,10 +209,11 @@ SELECT f.id,
            ) ORDER BY fr.source, fr.scheme, fr.version, fr.vector)
            FROM finding_rating fr
            WHERE fr.tenant_id = f.tenant_id AND fr.finding_id = f.id
-       ), '[]'::jsonb) AS ratings
+       ), '[]'::jsonb)::text AS ratings
 FROM finding f
 JOIN import_run r ON r.id = f.import_run_id
 LEFT JOIN component c ON c.id = f.component_id
 LEFT JOIN cluster_member cm ON cm.tenant_id = f.tenant_id AND cm.finding_id = f.id
 WHERE f.tenant_id = @tenant_id
+  AND f.product_id = @product_id
   AND f.id = ANY(@ids::uuid[]);
