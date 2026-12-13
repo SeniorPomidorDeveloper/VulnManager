@@ -237,3 +237,42 @@ func TestSeverityRank(t *testing.T) {
 		}
 	}
 }
+
+func TestGetReturnsFinding(t *testing.T) {
+	id := uuid.New()
+	clusterID := uuid.New()
+	store := &fakeStore{
+		ids:      []uuid.UUID{id},
+		findings: []Finding{{ID: id, ClusterID: &clusterID, Title: "card"}},
+	}
+
+	finding, err := New(store).Get(context.Background(), session(), "shop", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finding.ID != id || finding.ClusterID == nil || *finding.ClusterID != clusterID {
+		t.Fatalf("finding = %+v", finding)
+	}
+}
+
+func TestGetScopesByProduct(t *testing.T) {
+	store := &fakeStore{}
+	if _, err := New(store).Get(context.Background(), session(), "shop", uuid.New()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("error = %v, want ErrNotFound", err)
+	}
+	if store.fetchedIDs == nil || len(store.fetchedIDs) != 1 {
+		t.Fatalf("store must be asked for exactly one finding: %+v", store.fetchedIDs)
+	}
+}
+
+func TestGetPropagatesStorageError(t *testing.T) {
+	boom := errors.New("db down")
+	_, err := New(&fakeStore{fetchErr: boom}).Get(context.Background(), session(), "shop", uuid.New())
+
+	if !errors.Is(err, boom) {
+		t.Fatalf("error = %v", err)
+	}
+	if errors.Is(err, ErrNotFound) {
+		t.Fatalf("storage failure must not look like not found")
+	}
+}
