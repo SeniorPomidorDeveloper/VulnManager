@@ -22,7 +22,7 @@ func projectsRouter(t *testing.T, fake *fakeProjects, roles map[string]access.Ro
 	guard := NewAuth(sessions, "portal_session", discardLogger())
 	handler := NewProjects(fake, discardLogger())
 	projectGuard := NewProjectGuard(access.NewChecker(&fakeRoles{roles: roles}), discardLogger())
-	return Router(NewHandler(&fakeLogin{}, CookieSettings{Name: "portal_session"}, discardLogger()), handler, NewStubs(discardLogger()), guard, projectGuard, discardLogger())
+	return Router(NewHandler(&fakeLogin{}, CookieSettings{Name: "portal_session"}, discardLogger()), handler, NewScans(&fakeScans{}, discardLogger()), NewStubs(discardLogger()), guard, projectGuard, discardLogger())
 }
 
 func projectRequest(method, target, body string, csrf bool) *http.Request {

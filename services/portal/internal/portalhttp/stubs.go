@@ -17,14 +17,6 @@ func NewStubs(log *slog.Logger) *Stubs {
 	return &Stubs{log: log}
 }
 
-func (s *Stubs) ListScans(w http.ResponseWriter, _ *http.Request, _ api.ProjectId, _ api.ListScansParams) {
-	s.pending(w, "list scans")
-}
-
-func (s *Stubs) GetScan(w http.ResponseWriter, _ *http.Request, _ api.ProjectId, _ api.ScanId) {
-	s.pending(w, "get scan")
-}
-
 func (s *Stubs) DownloadScanReport(w http.ResponseWriter, _ *http.Request, _ api.ProjectId, _ api.ScanId) {
 	s.pending(w, "download scan report")
 }
