@@ -31,7 +31,7 @@ func (f *fakeStore) ListFindingIDs(_ context.Context, _, _ string, filter Filter
 	return f.ids, f.err
 }
 
-func (f *fakeStore) FindingsByIDs(_ context.Context, _ string, ids []uuid.UUID) ([]Finding, error) {
+func (f *fakeStore) FindingsByIDs(_ context.Context, _, _ string, ids []uuid.UUID) ([]Finding, error) {
 	f.fetchedIDs = ids
 	return f.findings, f.fetchErr
 }
