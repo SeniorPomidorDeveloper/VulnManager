@@ -4,7 +4,7 @@ import "vulnmanager/modules/model"
 
 const (
 	byKindID      ScorerID = "by-kind"
-	byKindVersion Version  = 3
+	byKindVersion Version  = 4
 )
 
 type ByKind struct {
@@ -25,6 +25,9 @@ func (ByKind) Version() Version {
 }
 
 func (s ByKind) Score(a, b Record) Decision {
+	if a.Kind == model.KindSAST && b.Kind == model.KindSAST && a.Call != "" && b.Call != "" && a.Call != b.Call {
+		return Decision{Verdict: VerdictSeparate, Reasons: []MatchReason{{Feature: FeatureCall, Signal: SignalDisagree}}}
+	}
 	if profile, ok := s.profiles[a.Kind]; ok {
 		return profile.Score(a, b)
 	}
