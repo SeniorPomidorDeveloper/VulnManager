@@ -9,9 +9,9 @@ import (
 	"vulnmanager/services/portal/gen/api"
 )
 
-func Router(handler *Handler, projectsHandler *Projects, stubs *Stubs, guard *Auth, projectGuard *ProjectGuard, log *slog.Logger) *http.ServeMux {
+func Router(handler *Handler, projectsHandler *Projects, scansHandler *Scans, stubs *Stubs, guard *Auth, projectGuard *ProjectGuard, log *slog.Logger) *http.ServeMux {
 	mux := http.NewServeMux()
-	api.HandlerWithOptions(combined{handler: handler, projects: projectsHandler, stubs: stubs}, api.StdHTTPServerOptions{
+	api.HandlerWithOptions(combined{handler: handler, projects: projectsHandler, scans: scansHandler, stubs: stubs}, api.StdHTTPServerOptions{
 		BaseRouter:       mux,
 		ErrorHandlerFunc: InvalidRequest(log),
 		Middlewares: []api.MiddlewareFunc{
@@ -25,6 +25,7 @@ func Router(handler *Handler, projectsHandler *Projects, stubs *Stubs, guard *Au
 type combined struct {
 	handler  *Handler
 	projects *Projects
+	scans    *Scans
 	stubs    *Stubs
 }
 
@@ -69,11 +70,11 @@ func (c combined) RemoveProjectMember(w http.ResponseWriter, r *http.Request, pr
 }
 
 func (c combined) ListScans(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, params api.ListScansParams) {
-	c.stubs.ListScans(w, r, projectID, params)
+	c.scans.List(w, r, projectID, params)
 }
 
 func (c combined) GetScan(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, scanID api.ScanId) {
-	c.stubs.GetScan(w, r, projectID, scanID)
+	c.scans.Get(w, r, projectID, scanID)
 }
 
 func (c combined) DownloadScanReport(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, scanID api.ScanId) {
