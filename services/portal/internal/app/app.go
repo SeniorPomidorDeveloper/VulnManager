@@ -17,6 +17,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"vulnmanager/services/portal/internal/access"
+	"vulnmanager/services/portal/internal/clusters"
 	"vulnmanager/services/portal/internal/config"
 	"vulnmanager/services/portal/internal/findings"
 	"vulnmanager/services/portal/internal/oidc"
@@ -87,13 +88,14 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	projectsHandler := portalhttp.NewProjects(projects.New(persistence, persistence), log)
 	scansHandler := portalhttp.NewScans(scans.New(persistence), log)
 	findingsHandler := portalhttp.NewFindings(findings.New(persistence), log)
+	clustersHandler := portalhttp.NewClusters(clusters.New(persistence), log)
 	projectGuard := portalhttp.NewProjectGuard(roles, log)
 
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	metrics := portalhttp.NewMetrics(reg)
 
-	mux := portalhttp.Router(handler, projectsHandler, scansHandler, findingsHandler, stubs, guard, projectGuard, log)
+	mux := portalhttp.Router(handler, projectsHandler, scansHandler, findingsHandler, clustersHandler, stubs, guard, projectGuard, log)
 	mux.HandleFunc("GET /ping", func(w http.ResponseWriter, _ *http.Request) {
 		if _, err := w.Write([]byte("ok")); err != nil {
 			log.Warn("cannot write ping response", "error", err)
