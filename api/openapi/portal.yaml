@@ -749,6 +749,28 @@ components:
         stats:
           type: object
           additionalProperties: true
+        diagnostics:
+          type: array
+          description: >-
+            Диагностика прогона: ошибка обработки и предупреждения нормализации, сгруппированные по коду.
+            Пустой список у прогона без замечаний.
+          items:
+            $ref: '#/components/schemas/ScanDiagnostic'
+    ScanDiagnostic:
+      type: object
+      required: [level, code, message, count]
+      properties:
+        level:
+          type: string
+          enum: [info, warn, error]
+        code:
+          type: string
+        message:
+          type: string
+        count:
+          type: integer
+          minimum: 1
+          description: Сколько находок прогона несут эту диагностику; для диагностики самого прогона — 1.
     FindingKind:
       type: string
       enum: [unknown, sast, dast, sca, secret, iac, container]
