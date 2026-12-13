@@ -29,6 +29,7 @@ const (
 	FeatureCWE       FeatureID = "cwe"
 	FeatureSeverity  FeatureID = "severity"
 	FeatureToolUID   FeatureID = "tool-uid"
+	FeatureCall      FeatureID = "call"
 )
 
 type Feature interface {
