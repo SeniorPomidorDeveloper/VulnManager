@@ -65,14 +65,14 @@ func newRouterWithProjects(t *testing.T, login *fakeLogin, sessions *fakeSession
 	guard := NewAuth(sessions, cookie, discardLogger())
 	handler := NewHandler(login, CookieSettings{Name: cookie, TTL: time.Minute}, discardLogger())
 	projects := NewProjectGuard(access.NewChecker(&fakeRoles{roles: roles}), discardLogger())
-	return Router(handler, NewProjects(&fakeProjects{}, discardLogger()), NewScans(&fakeScans{}, discardLogger()), NewStubs(discardLogger()), guard, projects, discardLogger())
+	return Router(handler, NewProjects(&fakeProjects{}, discardLogger()), NewScans(&fakeScans{}, discardLogger()), NewFindings(&fakeFindings{}, discardLogger()), NewStubs(discardLogger()), guard, projects, discardLogger())
 }
 
 func newRouter(t *testing.T, login *fakeLogin, sessions *fakeSessions, cookie string) http.Handler {
 	t.Helper()
 	guard := NewAuth(sessions, cookie, discardLogger())
 	handler := NewHandler(login, CookieSettings{Name: cookie, TTL: time.Minute}, discardLogger())
-	return Router(handler, NewProjects(&fakeProjects{}, discardLogger()), NewScans(&fakeScans{}, discardLogger()), NewStubs(discardLogger()), guard, newProjectGuard(t), discardLogger())
+	return Router(handler, NewProjects(&fakeProjects{}, discardLogger()), NewScans(&fakeScans{}, discardLogger()), NewFindings(&fakeFindings{}, discardLogger()), NewStubs(discardLogger()), guard, newProjectGuard(t), discardLogger())
 }
 
 func TestProjectRoutesGoThroughAccessGuard(t *testing.T) {
@@ -84,8 +84,8 @@ func TestProjectRoutesGoThroughAccessGuard(t *testing.T) {
 
 	allowed := httptest.NewRequest(http.MethodGet, "/api/v1/projects/shop/findings", nil)
 	allowed.AddCookie(&http.Cookie{Name: "portal_session", Value: "good"})
-	if rec := serve(t, h, allowed); rec.Code != http.StatusNotImplemented {
-		t.Fatalf("member on own project = %d, want 501 from stub", rec.Code)
+	if rec := serve(t, h, allowed); rec.Code != http.StatusOK {
+		t.Fatalf("member on own project = %d, want 200 from the findings handler", rec.Code)
 	}
 
 	denied := httptest.NewRequest(http.MethodGet, "/api/v1/projects/other/findings", nil)

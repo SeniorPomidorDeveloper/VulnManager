@@ -48,6 +48,7 @@ func scansRouter(t *testing.T, fake *fakeScans, roles map[string]access.Role) ht
 		NewHandler(&fakeLogin{}, CookieSettings{Name: "portal_session"}, discardLogger()),
 		NewProjects(&fakeProjects{}, discardLogger()),
 		NewScans(fake, discardLogger()),
+		NewFindings(&fakeFindings{}, discardLogger()),
 		NewStubs(discardLogger()),
 		guard, projectGuard, discardLogger(),
 	)

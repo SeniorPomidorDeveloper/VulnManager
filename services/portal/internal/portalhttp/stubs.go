@@ -21,10 +21,6 @@ func (s *Stubs) DownloadScanReport(w http.ResponseWriter, _ *http.Request, _ api
 	s.pending(w, "download scan report")
 }
 
-func (s *Stubs) ListFindings(w http.ResponseWriter, _ *http.Request, _ api.ProjectId, _ api.ListFindingsParams) {
-	s.pending(w, "list findings")
-}
-
 func (s *Stubs) GetFinding(w http.ResponseWriter, _ *http.Request, _ api.ProjectId, _ api.FindingId) {
 	s.pending(w, "get finding")
 }
