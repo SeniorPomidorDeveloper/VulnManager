@@ -17,6 +17,7 @@ jobs:
       pipeline: ${{ steps.filter.outputs.pipeline }}
       ingest: ${{ steps.filter.outputs.ingest }}
       normalize: ${{ steps.filter.outputs.normalize }}
+      portal: ${{ steps.filter.outputs.portal }}
       repo-yaml: ${{ steps.filter.outputs.repo-yaml }}
       repo-versions: ${{ steps.filter.outputs.repo-versions }}
       repo-migrations: ${{ steps.filter.outputs.repo-migrations }}
@@ -44,6 +45,9 @@ jobs:
               - "services/normalize/**"
               - ".github/workflows/normalize.yaml"
               - "testdata/corpus/**"
+            portal:
+              - "services/portal/**"
+              - ".github/workflows/portal.yaml"
             repo-yaml:
               - "**/*.yaml"
               - "**/*.yml"
@@ -93,6 +97,11 @@ jobs:
     if: needs.changes.outputs.normalize == 'true'
     uses: ./.github/workflows/normalize.yaml
 
+  portal:
+    needs: changes
+    if: needs.changes.outputs.portal == 'true'
+    uses: ./.github/workflows/portal.yaml
+
   repo-yaml:
     needs: changes
     if: needs.changes.outputs.repo-yaml == 'true'
@@ -126,6 +135,7 @@ jobs:
       - pipeline
       - ingest
       - normalize
+      - portal
       - repo-yaml
       - repo-versions
       - repo-migrations

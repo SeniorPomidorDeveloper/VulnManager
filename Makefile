@@ -94,6 +94,7 @@ test-services: go-cache
 	$(call GODOCKER,services/ingest,make ci)
 	$(call GODOCKER,services/normalize,make ci)
 	$(call GODOCKER,services/processing,make ci)
+	$(call GODOCKER,services/portal,make ci)
 
 e2e-image:
 	docker build -q -t $(E2E_IMAGE) tests/e2e

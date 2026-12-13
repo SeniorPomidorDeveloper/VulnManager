@@ -7,7 +7,7 @@ import sys
 TYPES = ["feat", "fix", "perf", "refactor", "test", "docs", "build", "ci", "chore", "revert"]
 SCOPES = [
     "model", "normalize", "fingerprint", "dedup", "correlate", "lifecycle", "enrich", "risk",
-    "parsers", "pipeline", "ingest", "processing", "feeds", "reachability", "assets", "api",
+    "parsers", "pipeline", "ingest", "processing", "portal", "feeds", "reachability", "assets", "api",
     "collectors", "migrations", "deploy", "observability", "bench", "ci", "docs", "adr", "repo",
 ]
 MAX_BRANCH = 50
