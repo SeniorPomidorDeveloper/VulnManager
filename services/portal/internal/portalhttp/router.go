@@ -9,9 +9,9 @@ import (
 	"vulnmanager/services/portal/gen/api"
 )
 
-func Router(handler *Handler, projectsHandler *Projects, scansHandler *Scans, stubs *Stubs, guard *Auth, projectGuard *ProjectGuard, log *slog.Logger) *http.ServeMux {
+func Router(handler *Handler, projectsHandler *Projects, scansHandler *Scans, findingsHandler *Findings, stubs *Stubs, guard *Auth, projectGuard *ProjectGuard, log *slog.Logger) *http.ServeMux {
 	mux := http.NewServeMux()
-	api.HandlerWithOptions(combined{handler: handler, projects: projectsHandler, scans: scansHandler, stubs: stubs}, api.StdHTTPServerOptions{
+	api.HandlerWithOptions(combined{handler: handler, projects: projectsHandler, scans: scansHandler, findings: findingsHandler, stubs: stubs}, api.StdHTTPServerOptions{
 		BaseRouter:       mux,
 		ErrorHandlerFunc: InvalidRequest(log),
 		Middlewares: []api.MiddlewareFunc{
@@ -26,6 +26,7 @@ type combined struct {
 	handler  *Handler
 	projects *Projects
 	scans    *Scans
+	findings *Findings
 	stubs    *Stubs
 }
 
@@ -82,7 +83,7 @@ func (c combined) DownloadScanReport(w http.ResponseWriter, r *http.Request, pro
 }
 
 func (c combined) ListFindings(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, params api.ListFindingsParams) {
-	c.stubs.ListFindings(w, r, projectID, params)
+	c.findings.List(w, r, projectID, params)
 }
 
 func (c combined) GetFinding(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, findingID api.FindingId) {
