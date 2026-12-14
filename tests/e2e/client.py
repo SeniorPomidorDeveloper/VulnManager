@@ -20,7 +20,11 @@ def send(body, tool, scope='e2e/main'):
     upload = request.Request(
         f'{settings.INGEST_URL}/api/v1/reports',
         data=body,
-        headers={'X-Tool': tool, 'X-Scope': scope},
+        headers={
+            'X-Tool': tool,
+            'X-Scope': scope,
+            'Authorization': f'Bearer {settings.INGEST_TOKEN}',
+        },
     )
     with request.urlopen(upload) as response:
         return response.status, json.load(response)

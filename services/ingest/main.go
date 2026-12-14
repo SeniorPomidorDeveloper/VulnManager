@@ -26,6 +26,7 @@ import (
 	"vulnmanager/services/ingest/internal/jobs"
 	"vulnmanager/services/ingest/internal/jobs/pgstore"
 	"vulnmanager/services/ingest/internal/rawstoreimpl"
+	"vulnmanager/services/ingest/internal/tokenstore"
 )
 
 var version = "dev"
@@ -91,7 +92,7 @@ func run(log *slog.Logger) error {
 	api.HandlerWithOptions(handler, api.StdHTTPServerOptions{
 		BaseRouter:       mux,
 		ErrorHandlerFunc: ingesthttp.InvalidRequest(log),
-		Middlewares:      []api.MiddlewareFunc{ingesthttp.StaticTenant(model.TenantID(cfg.Tenant))},
+		Middlewares:      []api.MiddlewareFunc{ingesthttp.Auth(tokenstore.New(pool), log)},
 	})
 
 	srv := &http.Server{

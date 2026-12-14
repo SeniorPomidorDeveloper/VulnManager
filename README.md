@@ -109,10 +109,14 @@ Go на машине ставить не нужно: сервисы собира
 |---|---|---|
 | `INGEST_ADDR` | адрес HTTP | `:8080` |
 | `INGEST_DATABASE_URL` | строка подключения к PostgreSQL | обязательна |
-| `INGEST_TENANT` | идентификатор тенанта | обязательна |
 | `INGEST_RAWSTORE` | хранилище сырья: `s3` или `pg` | `s3` |
 | `INGEST_S3_ENDPOINT`, `INGEST_S3_ACCESS_KEY`, `INGEST_S3_SECRET_KEY`, `INGEST_S3_BUCKET`, `INGEST_S3_SSL` | доступ к S3 | обязательны при `s3` |
 | `INGEST_AMQP_URL`, `INGEST_AMQP_EXCHANGE` | RabbitMQ | URL обязателен |
+
+Тенант определяется токеном из `Authorization: Bearer`; сервис хранит только sha256-хеш токена
+в `tenant_token`, поэтому неверный, отозванный, просроченный (`expires_at`) или отсутствующий
+токен даёт 401. Токенов может быть несколько: портал ходит сервисным (`portal-service`),
+сканеры — своими.
 
 `normalize`:
 

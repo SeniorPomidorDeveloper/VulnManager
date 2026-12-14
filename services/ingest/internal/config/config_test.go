@@ -12,7 +12,6 @@ func env(values map[string]string) func(string) string {
 func TestLoad(t *testing.T) {
 	s3 := map[string]string{
 		"INGEST_DATABASE_URL":  "postgres://x",
-		"INGEST_TENANT":        "acme",
 		"INGEST_S3_ENDPOINT":   "minio:9000",
 		"INGEST_S3_ACCESS_KEY": "key",
 		"INGEST_S3_SECRET_KEY": "secret",
@@ -30,7 +29,6 @@ func TestLoad(t *testing.T) {
 			delete(m, "INGEST_S3_ENDPOINT")
 		}},
 		{name: "database url missing", mutate: func(m map[string]string) { delete(m, "INGEST_DATABASE_URL") }, wantErr: "INGEST_DATABASE_URL"},
-		{name: "tenant missing", mutate: func(m map[string]string) { delete(m, "INGEST_TENANT") }, wantErr: "INGEST_TENANT"},
 		{name: "s3 bucket missing", mutate: func(m map[string]string) { delete(m, "INGEST_S3_BUCKET") }, wantErr: "INGEST_S3_BUCKET"},
 		{name: "unknown profile", mutate: func(m map[string]string) { m["INGEST_RAWSTORE"] = "mongo" }, wantErr: "unknown profile"},
 		{name: "amqp url missing", mutate: func(m map[string]string) { delete(m, "INGEST_AMQP_URL") }, wantErr: "INGEST_AMQP_URL"},
@@ -69,7 +67,6 @@ func TestLoad(t *testing.T) {
 func TestLoadDatabaseMaxConns(t *testing.T) {
 	values := map[string]string{
 		"INGEST_DATABASE_URL": "postgres://x",
-		"INGEST_TENANT":       "acme",
 		"INGEST_RAWSTORE":     "pg",
 		"INGEST_AMQP_URL":     "amqp://guest:guest@rabbit:5672/",
 	}
@@ -88,7 +85,6 @@ func TestLoadDatabaseMaxConns(t *testing.T) {
 func TestLoadAMQPPublishers(t *testing.T) {
 	values := map[string]string{
 		"INGEST_DATABASE_URL": "postgres://x",
-		"INGEST_TENANT":       "acme",
 		"INGEST_RAWSTORE":     "pg",
 		"INGEST_AMQP_URL":     "amqp://guest:guest@rabbit:5672/",
 	}
