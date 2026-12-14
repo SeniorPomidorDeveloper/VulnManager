@@ -19,7 +19,6 @@ type Config struct {
 	Addr             string
 	DatabaseURL      string
 	DatabaseMaxConns int32
-	Tenant           string
 	RawStore         string
 
 	AMQPURL        string
@@ -37,7 +36,6 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		Addr:        withDefault(getenv("INGEST_ADDR"), ":8080"),
 		DatabaseURL: getenv("INGEST_DATABASE_URL"),
-		Tenant:      getenv("INGEST_TENANT"),
 		RawStore:    withDefault(getenv("INGEST_RAWSTORE"), RawStoreS3),
 
 		DatabaseMaxConns: defaultMaxConns,
@@ -54,9 +52,6 @@ func Load(getenv func(string) string) (Config, error) {
 	var errs []error
 	if cfg.DatabaseURL == "" {
 		errs = append(errs, errors.New("INGEST_DATABASE_URL is required"))
-	}
-	if cfg.Tenant == "" {
-		errs = append(errs, errors.New("INGEST_TENANT is required"))
 	}
 	if raw := getenv("INGEST_DATABASE_MAX_CONNS"); raw != "" {
 		value, err := strconv.ParseInt(raw, 10, 32)

@@ -52,7 +52,7 @@ image:
 smoke:
 	docker network create vm-ingest-smoke
 	docker run -d --name vm-ingest-smoke-rabbitmq --network vm-ingest-smoke -v $(abspath ../../tests/harness/enabled_plugins):/etc/rabbitmq/enabled_plugins:ro $(RABBITMQ_IMAGE)
-	docker run -d --name vm-ingest-smoke --network vm-ingest-smoke --restart on-failure -p 127.0.0.1:18081:8080 -e INGEST_DATABASE_URL=postgres://smoke@localhost/smoke -e INGEST_TENANT=smoke -e INGEST_RAWSTORE=pg -e INGEST_AMQP_URL=amqp://guest:guest@vm-ingest-smoke-rabbitmq:5672/ $(IMAGE)
+	docker run -d --name vm-ingest-smoke --network vm-ingest-smoke --restart on-failure -p 127.0.0.1:18081:8080 -e INGEST_DATABASE_URL=postgres://smoke@localhost/smoke -e INGEST_RAWSTORE=pg -e INGEST_AMQP_URL=amqp://guest:guest@vm-ingest-smoke-rabbitmq:5672/ $(IMAGE)
 	curl --retry 30 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:18081/ping
 	curl -fsS -o /dev/null http://127.0.0.1:18081/metrics
 
@@ -64,7 +64,7 @@ compose-check:
 	$(COMPOSE) up -d --build --wait nginx
 	curl -fsS -X PUT -H 'content-type: application/json' -d '{"durable":true}' $(RABBIT_API)/queues/%2F/ci-sink
 	curl -fsS -X POST -H 'content-type: application/json' -d '{"routing_key":"1"}' $(RABBIT_API)/bindings/%2F/e/vulnmanager.report.received/q/ci-sink
-	curl -fsS -X POST http://127.0.0.1:8080/api/v1/reports -H 'X-Tool: trivy' -H 'X-Scope: ci/main' --data-binary 'report'
+	curl -fsS -X POST http://127.0.0.1:8080/api/v1/reports -H 'Authorization: Bearer local-dev-token' -H 'X-Tool: trivy' -H 'X-Scope: ci/main' --data-binary 'report'
 
 compose-clean:
 	$(COMPOSE) down -v
