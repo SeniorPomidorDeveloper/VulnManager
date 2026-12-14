@@ -248,6 +248,41 @@ paths:
         schema:
           type: string
           format: uuid
+    patch:
+      tags: [projects]
+      operationId: setProjectMemberReportUpload
+      summary: Разрешить или запретить участнику загрузку отчётов
+      description: Доступно владельцу проекта. У владельца право есть всегда, менять его нельзя.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [can_upload_reports]
+              properties:
+                can_upload_reports:
+                  type: boolean
+      responses:
+        "200":
+          description: Право обновлено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectMember'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+
     delete:
       tags: [projects]
       operationId: removeProjectMember
@@ -766,13 +801,18 @@ components:
           enum: [owner, member]
     ProjectMember:
       type: object
-      required: [user, role, added_at]
+      required: [user, role, can_upload_reports, added_at]
       properties:
         user:
           $ref: '#/components/schemas/User'
         role:
           type: string
           enum: [owner, member]
+        can_upload_reports:
+          type: boolean
+          description: |
+            Может ли участник загружать отчёты сканеров в этот проект. Владелец может всегда;
+            остальным право выдаётся отдельно.
         added_at:
           type: string
           format: date-time

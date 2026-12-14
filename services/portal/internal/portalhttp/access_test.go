@@ -13,15 +13,16 @@ import (
 )
 
 type fakeRoles struct {
-	roles map[string]access.Role
-	users map[uuid.UUID]bool
+	roles  map[string]access.Role
+	upload map[string]bool
+	users  map[uuid.UUID]bool
 }
 
-func (f *fakeRoles) ProjectRole(_ context.Context, _ string, productID string, userID uuid.UUID) (access.Role, error) {
+func (f *fakeRoles) ProjectRole(_ context.Context, _ string, productID string, userID uuid.UUID) (access.Membership, error) {
 	if f.users != nil && !f.users[userID] {
-		return access.RoleNone, nil
+		return access.Membership{}, nil
 	}
-	return f.roles[productID], nil
+	return access.Membership{Role: f.roles[productID], CanUploadReports: f.upload[productID]}, nil
 }
 
 func newProjectGuard(t *testing.T, roles ...map[string]access.Role) *ProjectGuard {

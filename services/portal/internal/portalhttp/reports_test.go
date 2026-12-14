@@ -20,13 +20,13 @@ func reportsRouter(t *testing.T, fake *fakeReports, roles map[string]access.Role
 	return reportsRouterWithUpload(t, fake, roles, map[string]bool{"shop": true})
 }
 
-func reportsRouterWithUpload(t *testing.T, fake *fakeReports, roles map[string]access.Role, _ map[string]bool) http.Handler {
+func reportsRouterWithUpload(t *testing.T, fake *fakeReports, roles map[string]access.Role, upload map[string]bool) http.Handler {
 	t.Helper()
 	sessions := &fakeSessions{sessions: map[string]auth.Session{
 		"good": {TenantID: "acme", UserID: uuid.New(), CSRFToken: "csrf-value"},
 	}}
 	guard := NewAuth(sessions, "portal_session", discardLogger())
-	projectGuard := NewProjectGuard(access.NewChecker(&fakeRoles{roles: roles}), discardLogger())
+	projectGuard := NewProjectGuard(access.NewChecker(&fakeRoles{roles: roles, upload: upload}), discardLogger())
 	return Router(
 		NewHandler(&fakeLogin{}, CookieSettings{Name: "portal_session"}, discardLogger()),
 		NewProjects(&fakeProjects{}, discardLogger()),
@@ -173,6 +173,30 @@ func TestUploadReportAllowsMemberWithPermission(t *testing.T) {
 
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("member upload status = %d, want 202", rec.Code)
+	}
+}
+
+func TestUploadReportRejectsMemberWithoutPermission(t *testing.T) {
+	fake := &fakeReports{}
+	h := reportsRouterWithUpload(t, fake, map[string]access.Role{"shop": access.RoleMember}, map[string]bool{})
+
+	rec := serve(t, h, uploadRequest("/api/v1/projects/shop/reports?tool=trivy", "report"))
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("member without permission: status = %d, want 403", rec.Code)
+	}
+	if fake.called != "" {
+		t.Fatalf("service must not be called without the upload permission")
+	}
+}
+
+func TestUploadReportAllowsOwnerWithoutFlag(t *testing.T) {
+	h := reportsRouterWithUpload(t, &fakeReports{}, map[string]access.Role{"shop": access.RoleOwner}, map[string]bool{})
+
+	rec := serve(t, h, uploadRequest("/api/v1/projects/shop/reports?tool=trivy", "report"))
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("owner upload status = %d, want 202", rec.Code)
 	}
 }
 

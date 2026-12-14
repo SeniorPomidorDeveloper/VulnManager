@@ -15,11 +15,11 @@ type fakeRoles struct {
 	err   error
 }
 
-func (f *fakeRoles) ProjectRole(_ context.Context, _ string, productID string, _ uuid.UUID) (Role, error) {
+func (f *fakeRoles) ProjectRole(_ context.Context, _ string, productID string, _ uuid.UUID) (Membership, error) {
 	if f.err != nil {
-		return RoleNone, f.err
+		return Membership{}, f.err
 	}
-	return f.roles[productID], nil
+	return Membership{Role: f.roles[productID]}, nil
 }
 
 func session(userID uuid.UUID) auth.Session {

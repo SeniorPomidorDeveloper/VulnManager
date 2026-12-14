@@ -46,6 +46,10 @@ func (g *ProjectGuard) Require(next http.Handler) http.Handler {
 			fail(w, g.log, internal("resolve project access", err))
 			return
 		}
+		if isReportUpload(r) && !grant.UploadAllowed() {
+			fail(w, g.log, forbidden("user cannot upload reports to this project"))
+			return
+		}
 		if requiresOwner(r) && !grant.Role.CanManage() {
 			fail(w, g.log, forbidden("only the project owner can change the project"))
 			return

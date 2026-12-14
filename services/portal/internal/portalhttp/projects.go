@@ -24,6 +24,7 @@ type ProjectService interface {
 	Members(ctx context.Context, sess auth.Session, productID, cursor string, limit int) (projects.Page[projects.Member], error)
 	AddMember(ctx context.Context, sess auth.Session, productID, email string) (projects.Member, error)
 	RemoveMember(ctx context.Context, sess auth.Session, productID string, userID openapi_types.UUID) error
+	SetUploadPermission(ctx context.Context, sess auth.Session, productID string, userID openapi_types.UUID, allowed bool) (projects.Member, error)
 }
 
 type Projects struct {
@@ -146,6 +147,33 @@ func (h *Projects) RemoveMember(w http.ResponseWriter, r *http.Request, projectI
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *Projects) SetMemberUpload(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, userID openapi_types.UUID, params api.SetProjectMemberReportUploadParams) {
+	sess, ok := h.session(w, r)
+	if !ok {
+		return
+	}
+	if !h.csrfOK(w, sess, params.XCSRFToken) {
+		return
+	}
+
+	var body struct {
+		CanUploadReports *bool `json:"can_upload_reports"`
+	}
+	if !h.decode(w, r, &body) {
+		return
+	}
+	if body.CanUploadReports == nil {
+		fail(w, h.log, badRequest("can_upload_reports is required"))
+		return
+	}
+
+	member, err := h.service.SetUploadPermission(r.Context(), sess, projectID, userID, *body.CanUploadReports)
+	if h.failed(w, err, "set member upload permission") {
+		return
+	}
+	writeJSON(w, h.log, http.StatusOK, "application/json", memberModel(member))
+}
+
 func (h *Projects) session(w http.ResponseWriter, r *http.Request) (auth.Session, bool) {
 	sess, ok := sessionFrom(r.Context())
 	if !ok {
@@ -233,9 +261,10 @@ func memberModel(member projects.Member) api.ProjectMember {
 		role = api.ProjectMemberRoleOwner
 	}
 	return api.ProjectMember{
-		User:    userModel(member),
-		Role:    role,
-		AddedAt: member.AddedAt,
+		User:             userModel(member),
+		Role:             role,
+		CanUploadReports: member.CanUploadReports || member.IsOwner,
+		AddedAt:          member.AddedAt,
 	}
 }
 

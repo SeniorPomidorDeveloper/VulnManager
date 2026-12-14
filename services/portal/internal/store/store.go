@@ -159,26 +159,26 @@ func (s *Store) RevokeSession(ctx context.Context, tokenHash string) error {
 	return nil
 }
 
-func (s *Store) ProjectRole(ctx context.Context, tenant, productID string, userID uuid.UUID) (access.Role, error) {
+func (s *Store) ProjectRole(ctx context.Context, tenant, productID string, userID uuid.UUID) (access.Membership, error) {
 	row, err := s.q.GetPortalProjectRole(ctx, db.GetPortalProjectRoleParams{
 		TenantID:  tenant,
 		ProductID: productID,
 		UserID:    userID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return access.RoleNone, nil
+		return access.Membership{}, nil
 	}
 	if err != nil {
-		return access.RoleNone, fmt.Errorf("get project role: %w", err)
+		return access.Membership{}, fmt.Errorf("get project role: %w", err)
 	}
+	membership := access.Membership{CanUploadReports: row.CanUploadReports}
 	switch {
 	case row.IsOwner:
-		return access.RoleOwner, nil
+		membership.Role = access.RoleOwner
 	case row.IsMember:
-		return access.RoleMember, nil
-	default:
-		return access.RoleNone, nil
+		membership.Role = access.RoleMember
 	}
+	return membership, nil
 }
 
 func (s *Store) ListVisibleProjects(ctx context.Context, tenant string, userID uuid.UUID, afterProductID string, limit int) ([]projects.Project, error) {
@@ -299,14 +299,31 @@ func (s *Store) ListMembers(ctx context.Context, tenant, productID string, after
 	items := make([]projects.Member, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, projects.Member{
-			UserID:      row.UserID,
-			DisplayName: row.DisplayName,
-			Email:       row.Email,
-			IsOwner:     row.IsOwner,
-			AddedAt:     row.AddedAt,
+			UserID:           row.UserID,
+			DisplayName:      row.DisplayName,
+			Email:            row.Email,
+			IsOwner:          row.IsOwner,
+			CanUploadReports: row.CanUploadReports,
+			AddedAt:          row.AddedAt,
 		})
 	}
 	return items, nil
+}
+
+func (s *Store) SetUploadPermission(ctx context.Context, tenant, productID string, userID uuid.UUID, allowed bool) (bool, error) {
+	_, err := s.q.SetProjectMemberUpload(ctx, db.SetProjectMemberUploadParams{
+		TenantID:         tenant,
+		ProductID:        productID,
+		UserID:           userID,
+		CanUploadReports: allowed,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("set upload permission: %w", err)
+	}
+	return true, nil
 }
 
 func (s *Store) ProjectOwner(ctx context.Context, tenant, productID string) (projects.Member, error) {

@@ -45,14 +45,24 @@ func (r Role) CanManage() bool {
 }
 
 type Grant struct {
-	Role      Role
-	TenantID  string
-	ProductID string
-	UserID    openapi_types.UUID
+	Role             Role
+	CanUploadReports bool
+	TenantID         string
+	ProductID        string
+	UserID           openapi_types.UUID
+}
+
+func (g Grant) UploadAllowed() bool {
+	return g.Role.CanManage() || g.CanUploadReports
+}
+
+type Membership struct {
+	Role             Role
+	CanUploadReports bool
 }
 
 type Roles interface {
-	ProjectRole(ctx context.Context, tenant string, productID string, userID openapi_types.UUID) (Role, error)
+	ProjectRole(ctx context.Context, tenant string, productID string, userID openapi_types.UUID) (Membership, error)
 }
 
 type Checker struct {
@@ -64,18 +74,19 @@ func NewChecker(roles Roles) *Checker {
 }
 
 func (c *Checker) Resolve(ctx context.Context, sess auth.Session, productID string) (Grant, error) {
-	role, err := c.roles.ProjectRole(ctx, sess.TenantID, productID, sess.UserID)
+	membership, err := c.roles.ProjectRole(ctx, sess.TenantID, productID, sess.UserID)
 	if err != nil {
 		return Grant{}, fmt.Errorf("resolve project role: %w", err)
 	}
-	if !role.CanRead() {
+	if !membership.Role.CanRead() {
 		return Grant{}, ErrNoAccess
 	}
 	return Grant{
-		Role:      role,
-		TenantID:  sess.TenantID,
-		ProductID: productID,
-		UserID:    sess.UserID,
+		Role:             membership.Role,
+		CanUploadReports: membership.CanUploadReports,
+		TenantID:         sess.TenantID,
+		ProductID:        productID,
+		UserID:           sess.UserID,
 	}, nil
 }
 

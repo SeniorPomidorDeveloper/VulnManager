@@ -10,15 +10,16 @@ import (
 )
 
 type fakeProjects struct {
-	page      projects.Page[projects.Project]
-	members   projects.Page[projects.Member]
-	project   projects.Project
-	member    projects.Member
-	err       error
-	gotCreate projects.CreateInput
-	gotEmail  string
-	gotRemove uuid.UUID
-	called    string
+	page       projects.Page[projects.Project]
+	members    projects.Page[projects.Member]
+	project    projects.Project
+	member     projects.Member
+	err        error
+	gotCreate  projects.CreateInput
+	gotEmail   string
+	gotRemove  uuid.UUID
+	gotAllowed bool
+	called     string
 }
 
 func (f *fakeProjects) List(context.Context, auth.Session, string, int) (projects.Page[projects.Project], error) {
@@ -45,6 +46,13 @@ func (f *fakeProjects) Members(context.Context, auth.Session, string, string, in
 func (f *fakeProjects) AddMember(_ context.Context, _ auth.Session, _, email string) (projects.Member, error) {
 	f.called = "add"
 	f.gotEmail = email
+	return f.member, f.err
+}
+
+func (f *fakeProjects) SetUploadPermission(_ context.Context, _ auth.Session, _ string, userID uuid.UUID, allowed bool) (projects.Member, error) {
+	f.called = "set-upload"
+	f.gotRemove = userID
+	f.gotAllowed = allowed
 	return f.member, f.err
 }
 
