@@ -35,6 +35,12 @@ type Config struct {
 	CookieSecure     bool
 	SessionTTL       time.Duration
 	LoginFlowTTL     time.Duration
+
+	S3Endpoint  string
+	S3AccessKey string
+	S3SecretKey string
+	S3Bucket    string
+	S3SSL       bool
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -51,6 +57,11 @@ func Load(getenv func(string) string) (Config, error) {
 		CookieName:       withDefault(getenv("PORTAL_COOKIE_NAME"), defaultCookieName),
 		SessionTTL:       defaultSessionTTL,
 		LoginFlowTTL:     10 * time.Minute,
+
+		S3Endpoint:  getenv("PORTAL_S3_ENDPOINT"),
+		S3AccessKey: getenv("PORTAL_S3_ACCESS_KEY"),
+		S3SecretKey: getenv("PORTAL_S3_SECRET_KEY"),
+		S3Bucket:    getenv("PORTAL_S3_BUCKET"),
 	}
 
 	var errs []error
@@ -72,6 +83,33 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 	cfg.OIDCRedirectURL = cfg.PublicURL + "/api/v1/session/callback"
+
+	s3Values := map[string]string{
+		"PORTAL_S3_ENDPOINT":   cfg.S3Endpoint,
+		"PORTAL_S3_ACCESS_KEY": cfg.S3AccessKey,
+		"PORTAL_S3_SECRET_KEY": cfg.S3SecretKey,
+		"PORTAL_S3_BUCKET":     cfg.S3Bucket,
+	}
+	configured := 0
+	for _, value := range s3Values {
+		if value != "" {
+			configured++
+		}
+	}
+	if configured > 0 && configured < len(s3Values) {
+		for name, value := range s3Values {
+			if value == "" {
+				errs = append(errs, fmt.Errorf("%s is required when report storage is configured", name))
+			}
+		}
+	}
+	if raw := getenv("PORTAL_S3_SSL"); raw != "" {
+		value, err := strconv.ParseBool(raw)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("PORTAL_S3_SSL: %w", err))
+		}
+		cfg.S3SSL = value
+	}
 
 	if raw := getenv("PORTAL_DATABASE_MAX_CONNS"); raw != "" {
 		value, err := strconv.ParseInt(raw, 10, 32)
