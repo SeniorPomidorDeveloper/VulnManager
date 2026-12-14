@@ -155,3 +155,66 @@ func TestUnavailableKeepsStorageFailures(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+type fakeUploader struct {
+	accepted Accepted
+	err      error
+	got      Upload
+	body     string
+	calls    int
+}
+
+func (f *fakeUploader) Upload(_ context.Context, report Upload) (Accepted, error) {
+	f.calls++
+	f.got = report
+	content, _ := io.ReadAll(report.Body)
+	f.body = string(content)
+	return f.accepted, f.err
+}
+
+func TestUploadWithoutIngestIsNotConfigured(t *testing.T) {
+	_, err := New(&fakeStore{}, nil, nil).Upload(context.Background(), "shop", "trivy", "main", "", strings.NewReader("report"), 6)
+
+	if !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("error = %v, want ErrNotConfigured", err)
+	}
+}
+
+func TestUploadComposesScopeAndForwards(t *testing.T) {
+	uploader := &fakeUploader{accepted: Accepted{ScanID: "scan-1", SHA256: "abc"}}
+
+	accepted, err := New(&fakeStore{}, nil, uploader).Upload(context.Background(), "shop", "trivy", "main", "client-scan", strings.NewReader("report"), 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if accepted.ScanID != "scan-1" || accepted.SHA256 != "abc" {
+		t.Fatalf("accepted = %+v", accepted)
+	}
+	if uploader.got.Scope != "shop/main" || uploader.got.Tool != "trivy" || uploader.got.ScanID != "client-scan" {
+		t.Fatalf("upload = %+v", uploader.got)
+	}
+	if uploader.got.Size != 6 || uploader.body != "report" {
+		t.Fatalf("body = %q, size = %d", uploader.body, uploader.got.Size)
+	}
+}
+
+func TestUploadWithoutContextUsesProductScope(t *testing.T) {
+	uploader := &fakeUploader{}
+
+	if _, err := New(&fakeStore{}, nil, uploader).Upload(context.Background(), "shop", "trivy", "", "", strings.NewReader("x"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if uploader.got.Scope != "shop" {
+		t.Fatalf("scope = %q", uploader.got.Scope)
+	}
+}
+
+func TestUploadPropagatesErrors(t *testing.T) {
+	boom := errors.Join(ErrUnavailable, errors.New("dial tcp: refused"))
+
+	_, err := New(&fakeStore{}, nil, &fakeUploader{err: boom}).Upload(context.Background(), "shop", "trivy", "", "", strings.NewReader("x"), 1)
+
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("error = %v", err)
+	}
+}

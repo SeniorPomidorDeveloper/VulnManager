@@ -96,3 +96,88 @@ func TestLoad_Rejects(t *testing.T) {
 		})
 	}
 }
+
+func TestS3SettingsAreOptional(t *testing.T) {
+	cfg, err := Load(env(validEnv()))
+	if err != nil {
+		t.Fatalf("S3 settings must be optional: %v", err)
+	}
+	if cfg.S3Endpoint != "" || cfg.S3Bucket != "" {
+		t.Fatalf("S3 must stay disabled when nothing is set: %+v", cfg)
+	}
+}
+
+func TestS3SettingsRequireAllValues(t *testing.T) {
+	values := validEnv()
+	values["PORTAL_S3_ENDPOINT"] = "garage:3900"
+	values["PORTAL_S3_BUCKET"] = "vulnmanager-raw"
+
+	_, err := Load(env(values))
+	if err == nil {
+		t.Fatalf("partial S3 configuration must be rejected")
+	}
+	if !strings.Contains(err.Error(), "PORTAL_S3_ACCESS_KEY") || !strings.Contains(err.Error(), "PORTAL_S3_SECRET_KEY") {
+		t.Fatalf("error must name missing keys: %v", err)
+	}
+}
+
+func TestS3SettingsAreLoaded(t *testing.T) {
+	values := validEnv()
+	values["PORTAL_S3_ENDPOINT"] = "garage:3900"
+	values["PORTAL_S3_ACCESS_KEY"] = "key"
+	values["PORTAL_S3_SECRET_KEY"] = "secret"
+	values["PORTAL_S3_BUCKET"] = "vulnmanager-raw"
+	values["PORTAL_S3_SSL"] = "true"
+
+	cfg, err := Load(env(values))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.S3Endpoint != "garage:3900" || cfg.S3Bucket != "vulnmanager-raw" || !cfg.S3SSL {
+		t.Fatalf("S3 config = %+v", cfg)
+	}
+}
+
+func TestS3SSLRejectsGarbage(t *testing.T) {
+	values := validEnv()
+	values["PORTAL_S3_SSL"] = "maybe"
+
+	_, err := Load(env(values))
+	if err == nil || !strings.Contains(err.Error(), "PORTAL_S3_SSL") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestIngestSettingsAreOptional(t *testing.T) {
+	cfg, err := Load(env(validEnv()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.IngestURL != "" || cfg.IngestToken != "" {
+		t.Fatalf("ingest must stay unconfigured when nothing is set: %+v", cfg)
+	}
+}
+
+func TestIngestSettingsRequireBothValues(t *testing.T) {
+	values := validEnv()
+	values["PORTAL_INGEST_URL"] = "http://ingest:8080"
+
+	_, err := Load(env(values))
+	if err == nil || !strings.Contains(err.Error(), "PORTAL_INGEST_URL") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestIngestSettingsAreLoaded(t *testing.T) {
+	values := validEnv()
+	values["PORTAL_INGEST_URL"] = "http://ingest:8080/"
+	values["PORTAL_INGEST_TOKEN"] = "service-token"
+
+	cfg, err := Load(env(values))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.IngestURL != "http://ingest:8080" || cfg.IngestToken != "service-token" {
+		t.Fatalf("ingest config = %+v", cfg)
+	}
+}
