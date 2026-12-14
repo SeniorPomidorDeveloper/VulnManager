@@ -36,6 +36,9 @@ type Config struct {
 	SessionTTL       time.Duration
 	LoginFlowTTL     time.Duration
 
+	IngestURL   string
+	IngestToken string
+
 	S3Endpoint  string
 	S3AccessKey string
 	S3SecretKey string
@@ -57,6 +60,9 @@ func Load(getenv func(string) string) (Config, error) {
 		CookieName:       withDefault(getenv("PORTAL_COOKIE_NAME"), defaultCookieName),
 		SessionTTL:       defaultSessionTTL,
 		LoginFlowTTL:     10 * time.Minute,
+
+		IngestURL:   strings.TrimSuffix(getenv("PORTAL_INGEST_URL"), "/"),
+		IngestToken: getenv("PORTAL_INGEST_TOKEN"),
 
 		S3Endpoint:  getenv("PORTAL_S3_ENDPOINT"),
 		S3AccessKey: getenv("PORTAL_S3_ACCESS_KEY"),
@@ -83,6 +89,15 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 	cfg.OIDCRedirectURL = cfg.PublicURL + "/api/v1/session/callback"
+
+	if (cfg.IngestURL == "") != (cfg.IngestToken == "") {
+		errs = append(errs, errors.New("PORTAL_INGEST_URL and PORTAL_INGEST_TOKEN must be set together"))
+	}
+	if cfg.IngestURL != "" {
+		if _, err := url.ParseRequestURI(cfg.IngestURL); err != nil {
+			errs = append(errs, fmt.Errorf("PORTAL_INGEST_URL: %w", err))
+		}
+	}
 
 	s3Values := map[string]string{
 		"PORTAL_S3_ENDPOINT":   cfg.S3Endpoint,

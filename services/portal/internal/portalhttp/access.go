@@ -55,12 +55,19 @@ func (g *ProjectGuard) Require(next http.Handler) http.Handler {
 }
 
 func requiresOwner(r *http.Request) bool {
+	if isReportUpload(r) {
+		return false
+	}
 	switch r.Method {
 	case http.MethodPost, http.MethodPatch, http.MethodPut, http.MethodDelete:
 		return true
 	default:
 		return false
 	}
+}
+
+func isReportUpload(r *http.Request) bool {
+	return r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/reports")
 }
 
 func isProjectPath(path string) bool {

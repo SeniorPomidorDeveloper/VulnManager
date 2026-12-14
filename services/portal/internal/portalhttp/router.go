@@ -39,6 +39,10 @@ func (c combined) DownloadScanReport(w http.ResponseWriter, r *http.Request, pro
 	c.reports.ScanReport(w, r, projectID, scanID)
 }
 
+func (c combined) UploadReport(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, params api.UploadReportParams) {
+	c.reports.Upload(w, r, projectID, params)
+}
+
 func (c combined) Login(w http.ResponseWriter, r *http.Request) {
 	c.handler.Login(w, r)
 }
