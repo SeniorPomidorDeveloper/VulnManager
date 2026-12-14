@@ -54,7 +54,7 @@ func session() auth.Session {
 func TestRawFindingReturnsStoredJSON(t *testing.T) {
 	store := &fakeStore{raw: []byte(`{"scanner":"trivy"}`), rawFound: true}
 
-	raw, err := New(store, nil).RawFinding(context.Background(), session(), "shop", uuid.New())
+	raw, err := New(store, nil, nil).RawFinding(context.Background(), session(), "shop", uuid.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestRawFindingReturnsStoredJSON(t *testing.T) {
 
 func TestRawFindingNotFound(t *testing.T) {
 	for _, store := range []*fakeStore{{rawFound: false}, {rawFound: true, raw: nil}} {
-		if _, err := New(store, nil).RawFinding(context.Background(), session(), "shop", uuid.New()); !errors.Is(err, ErrNotFound) {
+		if _, err := New(store, nil, nil).RawFinding(context.Background(), session(), "shop", uuid.New()); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("error = %v, want ErrNotFound", err)
 		}
 	}
@@ -73,7 +73,7 @@ func TestRawFindingNotFound(t *testing.T) {
 
 func TestRawFindingPropagatesStorageError(t *testing.T) {
 	boom := errors.New("db down")
-	_, err := New(&fakeStore{err: boom}, nil).RawFinding(context.Background(), session(), "shop", uuid.New())
+	_, err := New(&fakeStore{err: boom}, nil, nil).RawFinding(context.Background(), session(), "shop", uuid.New())
 
 	if !errors.Is(err, boom) || errors.Is(err, ErrNotFound) {
 		t.Fatalf("error = %v", err)
@@ -85,7 +85,7 @@ func TestScanReportStreamsStoredObject(t *testing.T) {
 	body := io.NopCloser(strings.NewReader(`{"results":[]}`))
 	reader := &fakeReader{body: body, size: 13}
 
-	report, err := New(store, reader).ScanReport(context.Background(), session(), "shop", uuid.New())
+	report, err := New(store, reader, nil).ScanReport(context.Background(), session(), "shop", uuid.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestScanReportStreamsStoredObject(t *testing.T) {
 func TestScanReportNotFound(t *testing.T) {
 	reader := &fakeReader{}
 
-	_, err := New(&fakeStore{found: false}, reader).ScanReport(context.Background(), session(), "shop", uuid.New())
+	_, err := New(&fakeStore{found: false}, reader, nil).ScanReport(context.Background(), session(), "shop", uuid.New())
 
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("error = %v, want ErrNotFound", err)
@@ -118,7 +118,7 @@ func TestScanReportNotFound(t *testing.T) {
 func TestScanReportWithoutStorageIsUnavailable(t *testing.T) {
 	store := &fakeStore{found: true, report: ScanReport{Key: "acme/scan-1/hash"}}
 
-	_, err := New(store, nil).ScanReport(context.Background(), session(), "shop", uuid.New())
+	_, err := New(store, nil, nil).ScanReport(context.Background(), session(), "shop", uuid.New())
 
 	if !errors.Is(err, ErrStorageNotConfigured) {
 		t.Fatalf("error = %v, want ErrStorageNotConfigured", err)
@@ -129,7 +129,7 @@ func TestScanReportPropagatesReaderErrors(t *testing.T) {
 	boom := errors.Join(ErrUnavailable, errors.New("dial tcp: refused"))
 	store := &fakeStore{found: true, report: ScanReport{Key: "k"}}
 
-	_, err := New(store, &fakeReader{err: boom}).ScanReport(context.Background(), session(), "shop", uuid.New())
+	_, err := New(store, &fakeReader{err: boom}, nil).ScanReport(context.Background(), session(), "shop", uuid.New())
 
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("error = %v, want ErrUnavailable", err)

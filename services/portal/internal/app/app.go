@@ -20,6 +20,7 @@ import (
 	"vulnmanager/services/portal/internal/clusters"
 	"vulnmanager/services/portal/internal/config"
 	"vulnmanager/services/portal/internal/findings"
+	"vulnmanager/services/portal/internal/ingestclient"
 	"vulnmanager/services/portal/internal/oidc"
 	"vulnmanager/services/portal/internal/portalhttp"
 	"vulnmanager/services/portal/internal/projects"
@@ -93,7 +94,7 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	reportsHandler := portalhttp.NewReports(reports.New(persistence, reportReader), log)
+	reportsHandler := portalhttp.NewReports(reports.New(persistence, reportReader, newIngestUploader(cfg)), log)
 	projectGuard := portalhttp.NewProjectGuard(roles, log)
 
 	reg := prometheus.NewRegistry()
@@ -144,6 +145,13 @@ func splitScopes(raw string) []string {
 		}
 	}
 	return scopes
+}
+
+func newIngestUploader(cfg config.Config) reports.Uploader {
+	if cfg.IngestURL == "" || cfg.IngestToken == "" {
+		return nil
+	}
+	return ingestclient.New(cfg.IngestURL, cfg.IngestToken)
 }
 
 func newReportReader(cfg config.Config) (reports.Reader, error) {

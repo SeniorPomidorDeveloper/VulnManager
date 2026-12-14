@@ -20,6 +20,8 @@ tags:
     description: Импортированные отчёты
   - name: findings
     description: Нормализованные находки
+  - name: reports
+    description: Загрузка отчётов сканеров
 security:
   - sessionCookie: []
 paths:
@@ -320,6 +322,73 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "404":
           $ref: '#/components/responses/NotFound'
+  /api/v1/projects/{project_id}/reports:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [reports]
+      operationId: uploadReport
+      summary: Загрузить отчёт сканера в проект
+      description: |
+        Портал принимает файл от пользователя и отправляет его в ingest от имени сервиса,
+        со своим сервисным токеном. Поэтому пользователю не нужен токен ingest: доступ
+        проверяется сессией и правом на загрузку в проекте. Владелец может загружать всегда,
+        участнику право выдаётся отдельно (`can_upload_reports`); без него — 403.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - name: tool
+          in: query
+          required: true
+          description: Имя инструмента, создавшего отчёт.
+          schema:
+            type: string
+            pattern: '^[a-z0-9][a-z0-9._-]*$'
+            maxLength: 64
+        - name: context
+          in: query
+          required: false
+          description: Контекст внутри продукта; продукт берётся из пути.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9._-]+$'
+            maxLength: 128
+        - name: scan_id
+          in: query
+          required: false
+          description: Идентификатор скана; если не передан, ingest назначит свой.
+          schema:
+            type: string
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "202":
+          description: Отчёт принят
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportAccepted'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "413":
+          description: Отчёт больше допустимого размера
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        "503":
+          $ref: '#/components/responses/Unavailable'
   /api/v1/projects/{project_id}/scans/{scan_id}/report:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -954,6 +1023,17 @@ components:
         next_cursor:
           type: string
           nullable: true
+    ReportAccepted:
+      type: object
+      required: [scan_id, sha256]
+      properties:
+        scan_id:
+          type: string
+          description: Идентификатор скана, принятый ingest.
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Хеш принятого тела отчёта.
     FindingPage:
       type: object
       required: [items, next_cursor]

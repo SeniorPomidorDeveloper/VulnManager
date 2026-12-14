@@ -18,6 +18,7 @@ import (
 type ReportService interface {
 	RawFinding(ctx context.Context, sess auth.Session, productID string, id openapi_types.UUID) ([]byte, error)
 	ScanReport(ctx context.Context, sess auth.Session, productID string, id openapi_types.UUID) (reports.Report, error)
+	Upload(ctx context.Context, productID, tool, reportContext, scanID string, body io.Reader, size int64) (reports.Accepted, error)
 }
 
 type Reports struct {
@@ -67,6 +68,51 @@ func (h *Reports) ScanReport(w http.ResponseWriter, r *http.Request, projectID a
 	if _, err := io.Copy(w, report.Body); err != nil {
 		h.log.Warn("cannot stream scan report", "error", err)
 	}
+}
+
+func (h *Reports) Upload(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, params api.UploadReportParams) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		fail(w, h.log, unauthorized("session is not established"))
+		return
+	}
+	if !checkCSRF(w, h.log, params.XCSRFToken, sess.CSRFToken) {
+		return
+	}
+	accepted, err := h.service.Upload(
+		r.Context(),
+		projectID,
+		params.Tool,
+		valueOrEmpty(params.Context),
+		valueOrEmpty(params.ScanId),
+		r.Body,
+		r.ContentLength,
+	)
+	if h.uploadFailed(w, err) {
+		return
+	}
+	writeJSON(w, h.log, http.StatusAccepted, "application/json", api.ReportAccepted{
+		ScanId: accepted.ScanID,
+		Sha256: accepted.SHA256,
+	})
+}
+
+func (h *Reports) uploadFailed(w http.ResponseWriter, err error) bool {
+	if err == nil {
+		return false
+	}
+	switch {
+	case errors.Is(err, reports.ErrNotConfigured), errors.Is(err, reports.ErrUnavailable):
+		h.log.Error("cannot upload report to ingest", "error", err)
+		fail(w, h.log, unavailable("ingest is unavailable"))
+	case errors.Is(err, reports.ErrInvalid):
+		fail(w, h.log, badRequest(err.Error()))
+	case errors.Is(err, reports.ErrTooLarge):
+		fail(w, h.log, reportTooLarge("report exceeds the allowed size"))
+	default:
+		fail(w, h.log, internal("upload report", err))
+	}
+	return true
 }
 
 func (h *Reports) failed(w http.ResponseWriter, err error, op string) bool {

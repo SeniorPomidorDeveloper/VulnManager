@@ -156,11 +156,7 @@ func (h *Projects) session(w http.ResponseWriter, r *http.Request) (auth.Session
 }
 
 func (h *Projects) csrfOK(w http.ResponseWriter, sess auth.Session, token api.CsrfToken) bool {
-	if token != sess.CSRFToken {
-		fail(w, h.log, forbidden("csrf token does not match the session"))
-		return false
-	}
-	return true
+	return checkCSRF(w, h.log, token, sess.CSRFToken)
 }
 
 func (h *Projects) decode(w http.ResponseWriter, r *http.Request, target any) bool {

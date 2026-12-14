@@ -14,6 +14,9 @@ import (
 var (
 	ErrNotFound             = errors.New("reports: report not found")
 	ErrUnavailable          = errors.New("reports: report storage is unavailable")
+	ErrInvalid              = errors.New("reports: report is invalid")
+	ErrTooLarge             = errors.New("reports: report exceeds the allowed size")
+	ErrNotConfigured        = errors.New("reports: ingest is not configured")
 	ErrStorageNotConfigured = errors.New("reports: report storage is not configured")
 )
 
@@ -38,13 +41,52 @@ type Report struct {
 	Filename string
 }
 
-type Service struct {
-	store  Store
-	reader Reader
+type Uploader interface {
+	Upload(ctx context.Context, report Upload) (Accepted, error)
 }
 
-func New(st Store, reader Reader) *Service {
-	return &Service{store: st, reader: reader}
+type Upload struct {
+	Scope  string
+	Tool   string
+	ScanID string
+	Body   io.Reader
+	Size   int64
+}
+
+type Accepted struct {
+	ScanID string
+	SHA256 string
+}
+
+type Service struct {
+	store    Store
+	reader   Reader
+	uploader Uploader
+}
+
+func New(st Store, reader Reader, uploader Uploader) *Service {
+	return &Service{store: st, reader: reader, uploader: uploader}
+}
+
+func (s *Service) Upload(ctx context.Context, productID, tool, reportContext, scanID string, body io.Reader, size int64) (Accepted, error) {
+	if s.uploader == nil {
+		return Accepted{}, ErrNotConfigured
+	}
+	scope := productID
+	if reportContext != "" {
+		scope = productID + "/" + reportContext
+	}
+	accepted, err := s.uploader.Upload(ctx, Upload{
+		Scope:  scope,
+		Tool:   tool,
+		ScanID: scanID,
+		Body:   body,
+		Size:   size,
+	})
+	if err != nil {
+		return Accepted{}, err
+	}
+	return accepted, nil
 }
 
 func (s *Service) RawFinding(ctx context.Context, sess auth.Session, productID string, id uuid.UUID) ([]byte, error) {

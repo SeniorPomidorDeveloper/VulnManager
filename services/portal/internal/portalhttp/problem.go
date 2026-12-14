@@ -30,6 +30,10 @@ func forbidden(detail string) *problem {
 	return &problem{status: http.StatusForbidden, code: "forbidden", detail: detail}
 }
 
+func reportTooLarge(detail string) *problem {
+	return &problem{status: http.StatusRequestEntityTooLarge, code: "report_too_large", detail: detail}
+}
+
 func notFound(detail string) *problem {
 	return &problem{status: http.StatusNotFound, code: "not_found", detail: detail}
 }
@@ -44,6 +48,14 @@ func unavailable(detail string) *problem {
 
 func internal(op string, err error) *problem {
 	return &problem{status: http.StatusInternalServerError, code: "internal", detail: "internal error", op: op, cause: err}
+}
+
+func checkCSRF(w http.ResponseWriter, log *slog.Logger, token, want string) bool {
+	if token != want {
+		fail(w, log, forbidden("csrf token does not match the session"))
+		return false
+	}
+	return true
 }
 
 func fail(w http.ResponseWriter, log *slog.Logger, p *problem) {
