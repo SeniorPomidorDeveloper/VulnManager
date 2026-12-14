@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"vulnmanager/modules/model"
@@ -26,6 +27,7 @@ var (
 type LoginFlow struct {
 	CodeVerifier string
 	Nonce        string
+	Binding      string
 	CreatedAt    time.Time
 }
 
@@ -93,23 +95,23 @@ func (s *Store) UpdateUserProfile(ctx context.Context, tenant string, id uuid.UU
 	return nil
 }
 
-func (s *Store) SaveLoginFlow(ctx context.Context, state, verifier, nonce string) error {
-	err := s.q.SaveLoginFlow(ctx, db.SaveLoginFlowParams{State: state, CodeVerifier: verifier, Nonce: nonce})
+func (s *Store) SaveLoginFlow(ctx context.Context, state, verifier, nonce, binding string) error {
+	err := s.q.SaveLoginFlow(ctx, db.SaveLoginFlowParams{State: state, CodeVerifier: verifier, Nonce: nonce, Binding: pgtype.Text{String: binding, Valid: true}})
 	if err != nil {
 		return fmt.Errorf("save login flow: %w", err)
 	}
 	return nil
 }
 
-func (s *Store) TakeLoginFlow(ctx context.Context, state string) (LoginFlow, error) {
-	row, err := s.q.TakeLoginFlow(ctx, state)
+func (s *Store) TakeLoginFlow(ctx context.Context, state, binding string, createdAfter time.Time) (LoginFlow, error) {
+	row, err := s.q.TakeLoginFlow(ctx, db.TakeLoginFlowParams{State: state, Binding: pgtype.Text{String: binding, Valid: true}, CreatedAfter: createdAfter})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return LoginFlow{}, ErrLoginFlowGone
 	}
 	if err != nil {
 		return LoginFlow{}, fmt.Errorf("take login flow: %w", err)
 	}
-	return LoginFlow{CodeVerifier: row.CodeVerifier, Nonce: row.Nonce, CreatedAt: row.CreatedAt}, nil
+	return LoginFlow{CodeVerifier: row.CodeVerifier, Nonce: row.Nonce, Binding: row.Binding.String, CreatedAt: row.CreatedAt}, nil
 }
 
 func (s *Store) DeleteExpiredLoginFlows(ctx context.Context, before time.Time) error {

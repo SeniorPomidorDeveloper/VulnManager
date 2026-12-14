@@ -15,7 +15,7 @@ import (
 
 type Login interface {
 	Begin(ctx context.Context) (session.LoginStart, error)
-	Complete(ctx context.Context, code, state string) (session.LoginResult, error)
+	Complete(ctx context.Context, code, state, binding string) (session.LoginResult, error)
 	Logout(ctx context.Context, token string) error
 }
 
@@ -26,9 +26,11 @@ type Handler struct {
 }
 
 type CookieSettings struct {
-	Name   string
-	Secure bool
-	TTL    time.Duration
+	Name      string
+	LoginName string
+	Secure    bool
+	TTL       time.Duration
+	LoginTTL  time.Duration
 }
 
 func NewHandler(login Login, cookie CookieSettings, log *slog.Logger) *Handler {
@@ -41,6 +43,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		fail(w, h.log, internal("begin login", err))
 		return
 	}
+	h.setLoginCookie(w, start.Binding)
 	w.Header().Set("Location", start.URL)
 	w.WriteHeader(http.StatusFound)
 }
@@ -54,8 +57,15 @@ func (h *Handler) LoginCallback(w http.ResponseWriter, r *http.Request, params a
 		fail(w, h.log, badRequest("authorization code is missing"))
 		return
 	}
-	result, err := h.login.Complete(r.Context(), *params.Code, params.State)
+	binding, ok := h.loginBinding(r)
+	if !ok {
+		h.clearLoginCookie(w)
+		fail(w, h.log, badRequest("login attempt cookie is missing, start the login again"))
+		return
+	}
+	result, err := h.login.Complete(r.Context(), *params.Code, params.State, binding)
 	if errors.Is(err, session.ErrInvalidState) {
+		h.clearLoginCookie(w)
 		fail(w, h.log, badRequest("login state is unknown or expired"))
 		return
 	}
@@ -63,6 +73,7 @@ func (h *Handler) LoginCallback(w http.ResponseWriter, r *http.Request, params a
 		fail(w, h.log, internal("complete login", err))
 		return
 	}
+	h.clearLoginCookie(w)
 	h.setCookie(w, result.Token, result.Session.ExpiresAt)
 	w.Header().Set("Location", "/")
 	w.WriteHeader(http.StatusFound)
@@ -124,6 +135,38 @@ func (h *Handler) clearCookie(w http.ResponseWriter) {
 		Name:     h.cookie.Name,
 		Value:    "",
 		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   h.cookie.Secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (h *Handler) setLoginCookie(w http.ResponseWriter, binding string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     h.cookie.LoginName,
+		Value:    binding,
+		Path:     "/api/v1/session",
+		MaxAge:   int(h.cookie.LoginTTL.Seconds()),
+		HttpOnly: true,
+		Secure:   h.cookie.Secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (h *Handler) loginBinding(r *http.Request) (string, bool) {
+	cookie, err := r.Cookie(h.cookie.LoginName)
+	if err != nil || cookie.Value == "" {
+		return "", false
+	}
+	return cookie.Value, true
+}
+
+func (h *Handler) clearLoginCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     h.cookie.LoginName,
+		Value:    "",
+		Path:     "/api/v1/session",
 		MaxAge:   -1,
 		HttpOnly: true,
 		Secure:   h.cookie.Secure,

@@ -45,7 +45,12 @@ paths:
       tags: [session]
       operationId: loginCallback
       summary: Завершить вход через провайдера OpenID Connect
-      description: Параметры ответа и ошибки авторизации возвращает провайдер OpenID Connect.
+      description: |
+        Параметры ответа и ошибки авторизации возвращает провайдер OpenID Connect.
+        Попытка входа привязана к браузеру: `GET /session/login` ставит временную HttpOnly-cookie
+        с секретом попытки, а callback принимает `code` только при совпадении этой cookie
+        с сохранённой сервером. Если cookie отсутствует или относится к другой попытке,
+        сессия не создаётся и возвращается 400.
       security: []
       parameters:
         - name: code

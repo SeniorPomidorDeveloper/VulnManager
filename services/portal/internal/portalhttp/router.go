@@ -31,24 +31,16 @@ type combined struct {
 	reports  *Reports
 }
 
-func (c combined) GetRawFinding(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, findingID api.FindingId) {
-	c.reports.RawFinding(w, r, projectID, findingID)
-}
-
-func (c combined) DownloadScanReport(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, scanID api.ScanId) {
-	c.reports.ScanReport(w, r, projectID, scanID)
-}
-
-func (c combined) SetProjectMemberReportUpload(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, userID openapi_types.UUID, params api.SetProjectMemberReportUploadParams) {
-	c.projects.SetMemberUpload(w, r, projectID, userID, params)
+func (c combined) Login(w http.ResponseWriter, r *http.Request) {
+	c.handler.Login(w, r)
 }
 
 func (c combined) UploadReport(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, params api.UploadReportParams) {
 	c.reports.Upload(w, r, projectID, params)
 }
 
-func (c combined) Login(w http.ResponseWriter, r *http.Request) {
-	c.handler.Login(w, r)
+func (c combined) SetProjectMemberReportUpload(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, userID openapi_types.UUID, params api.SetProjectMemberReportUploadParams) {
+	c.projects.SetMemberUpload(w, r, projectID, userID, params)
 }
 
 func (c combined) LoginCallback(w http.ResponseWriter, r *http.Request, params api.LoginCallbackParams) {
@@ -95,12 +87,20 @@ func (c combined) GetScan(w http.ResponseWriter, r *http.Request, projectID api.
 	c.scans.Get(w, r, projectID, scanID)
 }
 
+func (c combined) DownloadScanReport(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, scanID api.ScanId) {
+	c.reports.ScanReport(w, r, projectID, scanID)
+}
+
 func (c combined) ListFindings(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, params api.ListFindingsParams) {
 	c.findings.List(w, r, projectID, params)
 }
 
 func (c combined) GetFinding(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, findingID api.FindingId) {
 	c.findings.GetByID(w, r, projectID, findingID)
+}
+
+func (c combined) GetRawFinding(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, findingID api.FindingId) {
+	c.reports.RawFinding(w, r, projectID, findingID)
 }
 
 func (c combined) GetCluster(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, clusterID openapi_types.UUID, params api.GetClusterParams) {

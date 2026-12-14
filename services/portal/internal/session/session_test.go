@@ -67,14 +67,14 @@ func (f *fakeStore) UpdateUserProfile(_ context.Context, _ string, id uuid.UUID,
 	return nil
 }
 
-func (f *fakeStore) SaveLoginFlow(_ context.Context, state, verifier, nonce string) error {
-	f.flows[state] = store.LoginFlow{CodeVerifier: verifier, Nonce: nonce, CreatedAt: fakeNow}
+func (f *fakeStore) SaveLoginFlow(_ context.Context, state, verifier, nonce, binding string) error {
+	f.flows[state] = store.LoginFlow{CodeVerifier: verifier, Nonce: nonce, Binding: binding, CreatedAt: fakeNow}
 	return nil
 }
 
-func (f *fakeStore) TakeLoginFlow(_ context.Context, state string) (store.LoginFlow, error) {
+func (f *fakeStore) TakeLoginFlow(_ context.Context, state, binding string, createdAfter time.Time) (store.LoginFlow, error) {
 	flow, ok := f.flows[state]
-	if !ok {
+	if !ok || binding == "" || flow.Binding == "" || flow.Binding != binding || flow.CreatedAt.Before(createdAfter) {
 		return store.LoginFlow{}, store.ErrLoginFlowGone
 	}
 	delete(f.flows, state)
@@ -140,7 +140,7 @@ func TestCompleteCreatesUserOnFirstLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := svc.Complete(context.Background(), "code", start.State)
+	result, err := svc.Complete(context.Background(), "code", start.State, start.Binding)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestCompleteReusesUserWithSameIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := svc.Complete(context.Background(), "code", start.State); err != nil {
+		if _, err := svc.Complete(context.Background(), "code", start.State, start.Binding); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -182,7 +182,7 @@ func TestCompleteReusesUserWithSameIdentity(t *testing.T) {
 func TestCompleteRejectsUnknownState(t *testing.T) {
 	svc := newService(newFakeStore(), &fakeProvider{identity: identity()})
 
-	if _, err := svc.Complete(context.Background(), "code", "unknown"); !errors.Is(err, ErrInvalidState) {
+	if _, err := svc.Complete(context.Background(), "code", "unknown", "binding"); !errors.Is(err, ErrInvalidState) {
 		t.Fatalf("error = %v, want ErrInvalidState", err)
 	}
 }
@@ -192,10 +192,10 @@ func TestCompleteRejectsExpiredFlow(t *testing.T) {
 	p := &fakeProvider{identity: identity()}
 	svc := New(st, p, Config{Tenant: tenant, SessionTTL: time.Hour, FlowTTL: time.Minute, Now: func() time.Time { return fakeNow.Add(5 * time.Minute) }}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
-	if err := st.SaveLoginFlow(context.Background(), "s", "v", "n"); err != nil {
+	if err := st.SaveLoginFlow(context.Background(), "s", "v", "n", "b"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Complete(context.Background(), "code", "s"); !errors.Is(err, ErrInvalidState) {
+	if _, err := svc.Complete(context.Background(), "code", "s", "b"); !errors.Is(err, ErrInvalidState) {
 		t.Fatalf("error = %v, want ErrInvalidState", err)
 	}
 }
@@ -208,7 +208,7 @@ func TestAuthenticateReturnsActiveSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := svc.Complete(context.Background(), "code", start.State)
+	result, err := svc.Complete(context.Background(), "code", start.State, start.Binding)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestAuthenticateRejectsExpiredSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := svc.Complete(context.Background(), "code", start.State)
+	result, err := svc.Complete(context.Background(), "code", start.State, start.Binding)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestLogoutRevokesSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := svc.Complete(context.Background(), "code", start.State)
+	result, err := svc.Complete(context.Background(), "code", start.State, start.Binding)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,5 +273,56 @@ func TestLogoutRevokesSession(t *testing.T) {
 	}
 	if _, err := svc.Authenticate(context.Background(), result.Token); !errors.Is(err, ErrNoSession) {
 		t.Fatalf("session still active after logout")
+	}
+}
+
+func TestCompleteRejectsForeignBinding(t *testing.T) {
+	st := newFakeStore()
+	svc := newService(st, &fakeProvider{identity: identity()})
+	start, err := svc.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Complete(context.Background(), "code", start.State, "another-browser"); !errors.Is(err, ErrInvalidState) {
+		t.Fatalf("error = %v, want ErrInvalidState", err)
+	}
+	if len(st.sessions) != 0 {
+		t.Fatalf("session must not be created")
+	}
+	if len(st.sessions) != 0 {
+		t.Fatalf("session must not be created")
+	}
+}
+
+func TestCompleteRejectsMissingFlowBinding(t *testing.T) {
+	st := newFakeStore()
+	svc := newService(st, &fakeProvider{identity: identity()})
+	start, err := svc.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	flow := st.flows[start.State]
+	flow.Binding = ""
+	st.flows[start.State] = flow
+
+	if _, err := svc.Complete(context.Background(), "code", start.State, ""); !errors.Is(err, ErrInvalidState) {
+		t.Fatalf("error = %v, want ErrInvalidState", err)
+	}
+}
+
+func TestBeginReturnsBinding(t *testing.T) {
+	st := newFakeStore()
+	svc := newService(st, &fakeProvider{identity: identity()})
+
+	start, err := svc.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if start.Binding == "" {
+		t.Fatalf("binding must not be empty")
+	}
+	if st.flows[start.State].Binding != start.Binding {
+		t.Fatalf("store binding = %q, start binding = %q", st.flows[start.State].Binding, start.Binding)
 	}
 }
