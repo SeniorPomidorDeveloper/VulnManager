@@ -1,4 +1,5 @@
 import functools
+import hashlib
 
 import pytest
 import yaml
@@ -39,6 +40,15 @@ def seeded_tenant(pgsql):
         'INSERT INTO tenant (id, max_report_bytes) VALUES (%s, %s)',
         (settings.TENANT, settings.TENANT_LIMIT),
     )
+    pgsql[settings.DATABASE].cursor().execute(
+        'INSERT INTO tenant_token (tenant_id, token_hash, name) '
+        'VALUES (%s, %s, %s)',
+        (
+            settings.TENANT,
+            hashlib.sha256(settings.INGEST_TOKEN.encode()).hexdigest(),
+            'integration',
+        ),
+    )
 
 
 @pytest.fixture(scope=SESSION)
@@ -48,7 +58,6 @@ async def service_daemon(create_daemon_scope, app_database_url, amqp_url):
         env={
             'INGEST_ADDR': settings.ADDR,
             'INGEST_DATABASE_URL': app_database_url,
-            'INGEST_TENANT': settings.TENANT,
             'INGEST_RAWSTORE': 'pg',
             'INGEST_AMQP_URL': amqp_url,
         },
