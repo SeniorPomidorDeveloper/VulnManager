@@ -14,19 +14,20 @@ import (
 )
 
 type fakeStore struct {
-	roles      map[string]access.Role
-	projects   map[string]Project
-	order      []string
-	members    map[string][]Member
-	owners     map[string]Member
-	users      map[string]Member
-	createErr  error
-	addResult  bool
-	removed    bool
-	searches   []string
-	created    *CreateInput
-	added      []uuid.UUID
-	removeCall []uuid.UUID
+	roles        map[string]access.Role
+	projects     map[string]Project
+	order        []string
+	members      map[string][]Member
+	owners       map[string]Member
+	users        map[string]Member
+	createErr    error
+	addResult    bool
+	removed      bool
+	searches     []string
+	created      *CreateInput
+	added        []uuid.UUID
+	setUploadErr error
+	removeCall   []uuid.UUID
 }
 
 func newFakeStore() *fakeStore {
@@ -39,8 +40,23 @@ func newFakeStore() *fakeStore {
 	}
 }
 
-func (f *fakeStore) ProjectRole(_ context.Context, _ string, productID string, _ uuid.UUID) (access.Role, error) {
-	return f.roles[productID], nil
+func (f *fakeStore) SetUploadPermission(_ context.Context, _, productID string, userID uuid.UUID, allowed bool) (bool, error) {
+	if f.setUploadErr != nil {
+		return false, f.setUploadErr
+	}
+	members := f.members[productID]
+	for i := range members {
+		if members[i].UserID == userID {
+			members[i].CanUploadReports = allowed
+			f.members[productID] = members
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (f *fakeStore) ProjectRole(_ context.Context, _ string, productID string, _ uuid.UUID) (access.Membership, error) {
+	return access.Membership{Role: f.roles[productID]}, nil
 }
 
 func (f *fakeStore) ListVisibleProjects(_ context.Context, _ string, _ uuid.UUID, after string, limit int) ([]Project, error) {
@@ -344,5 +360,55 @@ func TestRemoveMemberDeletes(t *testing.T) {
 	}
 	if len(st.removeCall) != 1 || st.removeCall[0] != target {
 		t.Fatalf("member was not removed: %+v", st.removeCall)
+	}
+}
+
+func TestSetUploadPermissionRequiresOwner(t *testing.T) {
+	st := newFakeStore()
+	st.roles["shop"] = access.RoleMember
+	svc := New(st, st)
+
+	if _, err := svc.SetUploadPermission(context.Background(), session(true), "shop", uuid.New(), true); !errors.Is(err, ErrNotOwner) {
+		t.Fatalf("error = %v, want ErrNotOwner", err)
+	}
+}
+
+func TestSetUploadPermissionRejectsOwnerTarget(t *testing.T) {
+	st := newFakeStore()
+	st.roles["shop"] = access.RoleOwner
+	owner := Member{UserID: uuid.New(), Email: "owner@example.test", IsOwner: true}
+	st.owners["shop"] = owner
+	svc := New(st, st)
+
+	if _, err := svc.SetUploadPermission(context.Background(), session(true), "shop", owner.UserID, true); !errors.Is(err, ErrOwnerRemoval) {
+		t.Fatalf("error = %v, want ErrOwnerRemoval", err)
+	}
+}
+
+func TestSetUploadPermissionUpdatesMember(t *testing.T) {
+	st := newFakeStore()
+	st.roles["shop"] = access.RoleOwner
+	st.owners["shop"] = Member{UserID: uuid.New(), IsOwner: true}
+	member := Member{UserID: uuid.New(), Email: "member@example.test"}
+	st.members["shop"] = []Member{member}
+	svc := New(st, st)
+
+	updated, err := svc.SetUploadPermission(context.Background(), session(true), "shop", member.UserID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.CanUploadReports || updated.UserID != member.UserID {
+		t.Fatalf("member = %+v", updated)
+	}
+}
+
+func TestSetUploadPermissionMissingMember(t *testing.T) {
+	st := newFakeStore()
+	st.roles["shop"] = access.RoleOwner
+	st.owners["shop"] = Member{UserID: uuid.New(), IsOwner: true}
+	svc := New(st, st)
+
+	if _, err := svc.SetUploadPermission(context.Background(), session(true), "shop", uuid.New(), true); !errors.Is(err, ErrMemberNotFound) {
+		t.Fatalf("error = %v, want ErrMemberNotFound", err)
 	}
 }

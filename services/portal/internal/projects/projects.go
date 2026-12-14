@@ -46,11 +46,12 @@ type Project struct {
 }
 
 type Member struct {
-	UserID      uuid.UUID
-	DisplayName string
-	Email       string
-	IsOwner     bool
-	AddedAt     time.Time
+	UserID           uuid.UUID
+	DisplayName      string
+	Email            string
+	IsOwner          bool
+	CanUploadReports bool
+	AddedAt          time.Time
 }
 
 type ProjectRole string
@@ -72,7 +73,7 @@ type CreateInput struct {
 }
 
 type Store interface {
-	ProjectRole(ctx context.Context, tenant, productID string, userID uuid.UUID) (access.Role, error)
+	ProjectRole(ctx context.Context, tenant, productID string, userID uuid.UUID) (access.Membership, error)
 	ListVisibleProjects(ctx context.Context, tenant string, userID uuid.UUID, afterProductID string, limit int) ([]Project, error)
 	VisibleProject(ctx context.Context, tenant, productID string, userID uuid.UUID) (Project, bool, error)
 	CreateProject(ctx context.Context, tenant string, owner uuid.UUID, in CreateInput) (Project, error)
@@ -81,6 +82,7 @@ type Store interface {
 	UserByEmail(ctx context.Context, tenant, email string) (Member, bool, error)
 	AddMember(ctx context.Context, tenant, productID string, userID, addedBy uuid.UUID) (time.Time, bool, error)
 	RemoveMember(ctx context.Context, tenant, productID string, userID uuid.UUID) (bool, error)
+	SetUploadPermission(ctx context.Context, tenant, productID string, userID uuid.UUID, allowed bool) (bool, error)
 }
 
 type Service struct {
@@ -281,6 +283,39 @@ func (s *Service) AddMember(ctx context.Context, sess auth.Session, productID, e
 	}, nil
 }
 
+func (s *Service) SetUploadPermission(ctx context.Context, sess auth.Session, productID string, userID uuid.UUID, allowed bool) (Member, error) {
+	if err := s.requireOwner(ctx, sess, productID); err != nil {
+		return Member{}, err
+	}
+	owner, err := s.store.ProjectOwner(ctx, sess.TenantID, productID)
+	if errors.Is(err, ErrProjectNotFound) {
+		return Member{}, ErrProjectNotFound
+	}
+	if err != nil {
+		return Member{}, fmt.Errorf("read project owner: %w", err)
+	}
+	if owner.UserID == userID {
+		return Member{}, ErrOwnerRemoval
+	}
+	updated, err := s.store.SetUploadPermission(ctx, sess.TenantID, productID, userID, allowed)
+	if err != nil {
+		return Member{}, fmt.Errorf("set upload permission: %w", err)
+	}
+	if !updated {
+		return Member{}, ErrMemberNotFound
+	}
+	members, err := s.store.ListMembers(ctx, sess.TenantID, productID, uuid.Nil, 1000)
+	if err != nil {
+		return Member{}, fmt.Errorf("read project members: %w", err)
+	}
+	for _, member := range members {
+		if member.UserID == userID {
+			return member, nil
+		}
+	}
+	return Member{}, ErrMemberNotFound
+}
+
 func (s *Service) RemoveMember(ctx context.Context, sess auth.Session, productID string, userID uuid.UUID) error {
 	if err := s.requireOwner(ctx, sess, productID); err != nil {
 		return err
@@ -304,14 +339,20 @@ func (s *Service) RemoveMember(ctx context.Context, sess auth.Session, productID
 }
 
 func (s *Service) requireProject(ctx context.Context, sess auth.Session, productID string) (access.Grant, error) {
-	role, err := s.roles.ProjectRole(ctx, sess.TenantID, productID, sess.UserID)
+	membership, err := s.roles.ProjectRole(ctx, sess.TenantID, productID, sess.UserID)
 	if err != nil {
 		return access.Grant{}, fmt.Errorf("resolve project role: %w", err)
 	}
-	if !role.CanRead() {
+	if !membership.Role.CanRead() {
 		return access.Grant{}, ErrProjectNotFound
 	}
-	return access.Grant{Role: role, TenantID: sess.TenantID, ProductID: productID, UserID: sess.UserID}, nil
+	return access.Grant{
+		Role:             membership.Role,
+		CanUploadReports: membership.CanUploadReports,
+		TenantID:         sess.TenantID,
+		ProductID:        productID,
+		UserID:           sess.UserID,
+	}, nil
 }
 
 func (s *Service) requireOwner(ctx context.Context, sess auth.Session, productID string) error {

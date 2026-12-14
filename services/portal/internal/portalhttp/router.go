@@ -39,6 +39,10 @@ func (c combined) DownloadScanReport(w http.ResponseWriter, r *http.Request, pro
 	c.reports.ScanReport(w, r, projectID, scanID)
 }
 
+func (c combined) SetProjectMemberReportUpload(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, userID openapi_types.UUID, params api.SetProjectMemberReportUploadParams) {
+	c.projects.SetMemberUpload(w, r, projectID, userID, params)
+}
+
 func (c combined) UploadReport(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, params api.UploadReportParams) {
 	c.reports.Upload(w, r, projectID, params)
 }

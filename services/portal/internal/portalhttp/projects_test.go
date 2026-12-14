@@ -223,3 +223,61 @@ func TestListMembersReturnsOwnerAndMembers(t *testing.T) {
 		t.Fatalf("unexpected roles: %s", rec.Body.String())
 	}
 }
+
+func TestSetMemberUploadPermission(t *testing.T) {
+	fake := &fakeProjects{member: projects.Member{UserID: uuid.New(), Email: "member@example.test", CanUploadReports: true}}
+	h := projectsRouter(t, fake, map[string]access.Role{"shop": access.RoleOwner})
+
+	rec := serve(t, h, memberPatchRequest("/api/v1/projects/shop/members/"+fake.member.UserID.String(), `{"can_upload_reports":true}`))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if fake.called != "set-upload" || !fake.gotAllowed {
+		t.Fatalf("service called = %q, allowed = %v", fake.called, fake.gotAllowed)
+	}
+	var member struct {
+		CanUploadReports bool `json:"can_upload_reports"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &member); err != nil {
+		t.Fatal(err)
+	}
+	if !member.CanUploadReports {
+		t.Fatalf("body = %s", rec.Body.String())
+	}
+}
+
+func TestSetMemberUploadRequiresOwner(t *testing.T) {
+	fake := &fakeProjects{}
+	h := projectsRouter(t, fake, map[string]access.Role{"shop": access.RoleMember})
+
+	rec := serve(t, h, memberPatchRequest("/api/v1/projects/shop/members/"+uuid.NewString(), `{"can_upload_reports":true}`))
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+	if fake.called != "" {
+		t.Fatalf("service must not be called by a member")
+	}
+}
+
+func memberPatchRequest(target, body string) *http.Request {
+	req := httptest.NewRequest(http.MethodPatch, target, strings.NewReader(body))
+	req.AddCookie(&http.Cookie{Name: "portal_session", Value: "good"})
+	req.Header.Set("X-CSRF-Token", "csrf-value")
+	return req
+}
+
+func TestSetMemberUploadRequiresExplicitValue(t *testing.T) {
+	fake := &fakeProjects{}
+	h := projectsRouter(t, fake, map[string]access.Role{"shop": access.RoleOwner})
+
+	rec := serve(t, h, memberPatchRequest("/api/v1/projects/shop/members/"+uuid.NewString(), `{}`))
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	if fake.called != "" {
+		t.Fatalf("service must not be called without can_upload_reports")
+	}
+}
