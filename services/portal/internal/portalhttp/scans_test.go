@@ -50,7 +50,7 @@ func scansRouter(t *testing.T, fake *fakeScans, roles map[string]access.Role) ht
 		NewScans(fake, discardLogger()),
 		NewFindings(&fakeFindings{}, discardLogger()),
 		NewClusters(&fakeClusters{}, discardLogger()),
-		NewStubs(discardLogger()),
+		NewReports(&fakeReports{}, discardLogger()),
 		guard, projectGuard, discardLogger(),
 	)
 }

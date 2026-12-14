@@ -9,9 +9,9 @@ import (
 	"vulnmanager/services/portal/gen/api"
 )
 
-func Router(handler *Handler, projectsHandler *Projects, scansHandler *Scans, findingsHandler *Findings, clustersHandler *Clusters, stubs *Stubs, guard *Auth, projectGuard *ProjectGuard, log *slog.Logger) *http.ServeMux {
+func Router(handler *Handler, projectsHandler *Projects, scansHandler *Scans, findingsHandler *Findings, clustersHandler *Clusters, reportsHandler *Reports, guard *Auth, projectGuard *ProjectGuard, log *slog.Logger) *http.ServeMux {
 	mux := http.NewServeMux()
-	api.HandlerWithOptions(combined{handler: handler, projects: projectsHandler, scans: scansHandler, findings: findingsHandler, clusters: clustersHandler, stubs: stubs}, api.StdHTTPServerOptions{
+	api.HandlerWithOptions(combined{handler: handler, projects: projectsHandler, scans: scansHandler, findings: findingsHandler, clusters: clustersHandler, reports: reportsHandler}, api.StdHTTPServerOptions{
 		BaseRouter:       mux,
 		ErrorHandlerFunc: InvalidRequest(log),
 		Middlewares: []api.MiddlewareFunc{
@@ -28,7 +28,15 @@ type combined struct {
 	scans    *Scans
 	findings *Findings
 	clusters *Clusters
-	stubs    *Stubs
+	reports  *Reports
+}
+
+func (c combined) GetRawFinding(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, findingID api.FindingId) {
+	c.reports.RawFinding(w, r, projectID, findingID)
+}
+
+func (c combined) DownloadScanReport(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, scanID api.ScanId) {
+	c.reports.ScanReport(w, r, projectID, scanID)
 }
 
 func (c combined) Login(w http.ResponseWriter, r *http.Request) {
@@ -79,20 +87,12 @@ func (c combined) GetScan(w http.ResponseWriter, r *http.Request, projectID api.
 	c.scans.Get(w, r, projectID, scanID)
 }
 
-func (c combined) DownloadScanReport(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, scanID api.ScanId) {
-	c.stubs.DownloadScanReport(w, r, projectID, scanID)
-}
-
 func (c combined) ListFindings(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, params api.ListFindingsParams) {
 	c.findings.List(w, r, projectID, params)
 }
 
 func (c combined) GetFinding(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, findingID api.FindingId) {
 	c.findings.GetByID(w, r, projectID, findingID)
-}
-
-func (c combined) GetRawFinding(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, findingID api.FindingId) {
-	c.stubs.GetRawFinding(w, r, projectID, findingID)
 }
 
 func (c combined) GetCluster(w http.ResponseWriter, r *http.Request, projectID api.ProjectId, clusterID openapi_types.UUID, params api.GetClusterParams) {

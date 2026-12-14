@@ -27,7 +27,7 @@ func findingsRouter(t *testing.T, fake *fakeFindings, roles map[string]access.Ro
 		NewScans(&fakeScans{}, discardLogger()),
 		NewFindings(fake, discardLogger()),
 		NewClusters(&fakeClusters{}, discardLogger()),
-		NewStubs(discardLogger()),
+		NewReports(&fakeReports{}, discardLogger()),
 		guard, projectGuard, discardLogger(),
 	)
 }
