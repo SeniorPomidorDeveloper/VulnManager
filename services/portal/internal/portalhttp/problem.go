@@ -38,8 +38,8 @@ func conflict(detail string) *problem {
 	return &problem{status: http.StatusConflict, code: "conflict", detail: detail}
 }
 
-func notImplemented(detail string) *problem {
-	return &problem{status: http.StatusNotImplemented, code: "not_implemented", detail: detail}
+func unavailable(detail string) *problem {
+	return &problem{status: http.StatusServiceUnavailable, code: "unavailable", detail: detail}
 }
 
 func internal(op string, err error) *problem {

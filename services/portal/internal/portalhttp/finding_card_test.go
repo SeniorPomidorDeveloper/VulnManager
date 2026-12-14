@@ -194,7 +194,7 @@ func findingsRouterWithClusters(t *testing.T, fake *fakeFindings, clusterFake *f
 		NewScans(&fakeScans{}, discardLogger()),
 		NewFindings(fake, discardLogger()),
 		NewClusters(clusterFake, discardLogger()),
-		NewStubs(discardLogger()),
+		NewReports(&fakeReports{}, discardLogger()),
 		guard, projectGuard, discardLogger(),
 	)
 }
