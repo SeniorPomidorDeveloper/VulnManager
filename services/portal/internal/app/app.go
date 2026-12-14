@@ -81,9 +81,11 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}, log)
 	guard := portalhttp.NewAuth(sessions, cfg.CookieName, log)
 	handler := portalhttp.NewHandler(sessions, portalhttp.CookieSettings{
-		Name:   cfg.CookieName,
-		Secure: cfg.CookieSecure,
-		TTL:    cfg.SessionTTL,
+		Name:      cfg.CookieName,
+		LoginName: cfg.CookieName + "_login",
+		Secure:    cfg.CookieSecure,
+		TTL:       cfg.SessionTTL,
+		LoginTTL:  cfg.LoginFlowTTL,
 	}, log)
 	roles := access.NewChecker(persistence)
 	projectsHandler := portalhttp.NewProjects(projects.New(persistence, persistence), log)

@@ -20,21 +20,22 @@ import (
 )
 
 type fakeLogin struct {
-	start     session.LoginStart
-	startErr  error
-	result    session.LoginResult
-	compErr   error
-	logoutErr error
-	gotCode   string
-	gotState  string
+	start      session.LoginStart
+	startErr   error
+	result     session.LoginResult
+	compErr    error
+	logoutErr  error
+	gotCode    string
+	gotState   string
+	gotBinding string
 }
 
 func (f *fakeLogin) Begin(context.Context) (session.LoginStart, error) {
 	return f.start, f.startErr
 }
 
-func (f *fakeLogin) Complete(_ context.Context, code, state string) (session.LoginResult, error) {
-	f.gotCode, f.gotState = code, state
+func (f *fakeLogin) Complete(_ context.Context, code, state, binding string) (session.LoginResult, error) {
+	f.gotCode, f.gotState, f.gotBinding = code, state, binding
 	return f.result, f.compErr
 }
 
@@ -63,7 +64,7 @@ func discardLogger() *slog.Logger {
 func newRouterWithProjects(t *testing.T, login *fakeLogin, sessions *fakeSessions, cookie string, roles map[string]access.Role) http.Handler {
 	t.Helper()
 	guard := NewAuth(sessions, cookie, discardLogger())
-	handler := NewHandler(login, CookieSettings{Name: cookie, TTL: time.Minute}, discardLogger())
+	handler := NewHandler(login, CookieSettings{Name: cookie, LoginName: cookie + "_login", TTL: time.Minute, LoginTTL: 10 * time.Minute}, discardLogger())
 	projects := NewProjectGuard(access.NewChecker(&fakeRoles{roles: roles}), discardLogger())
 	return Router(handler, NewProjects(&fakeProjects{}, discardLogger()), NewScans(&fakeScans{}, discardLogger()), NewFindings(&fakeFindings{}, discardLogger()), NewClusters(&fakeClusters{}, discardLogger()), NewReports(&fakeReports{}, discardLogger()), guard, projects, discardLogger())
 }
@@ -71,7 +72,7 @@ func newRouterWithProjects(t *testing.T, login *fakeLogin, sessions *fakeSession
 func newRouter(t *testing.T, login *fakeLogin, sessions *fakeSessions, cookie string) http.Handler {
 	t.Helper()
 	guard := NewAuth(sessions, cookie, discardLogger())
-	handler := NewHandler(login, CookieSettings{Name: cookie, TTL: time.Minute}, discardLogger())
+	handler := NewHandler(login, CookieSettings{Name: cookie, LoginName: cookie + "_login", TTL: time.Minute, LoginTTL: 10 * time.Minute}, discardLogger())
 	return Router(handler, NewProjects(&fakeProjects{}, discardLogger()), NewScans(&fakeScans{}, discardLogger()), NewFindings(&fakeFindings{}, discardLogger()), NewClusters(&fakeClusters{}, discardLogger()), NewReports(&fakeReports{}, discardLogger()), guard, newProjectGuard(t), discardLogger())
 }
 
@@ -103,7 +104,7 @@ func serve(t *testing.T, h http.Handler, req *http.Request) *httptest.ResponseRe
 }
 
 func TestLoginRedirectsToProvider(t *testing.T) {
-	h := newRouter(t, &fakeLogin{start: session.LoginStart{URL: "https://id.example/auth", State: "s"}}, &fakeSessions{}, "portal_session")
+	h := newRouter(t, &fakeLogin{start: session.LoginStart{URL: "https://id.example/auth", State: "s", Binding: "bind"}}, &fakeSessions{}, "portal_session")
 
 	rec := serve(t, h, httptest.NewRequest(http.MethodGet, "/api/v1/session/login", nil))
 
@@ -112,6 +113,13 @@ func TestLoginRedirectsToProvider(t *testing.T) {
 	}
 	if got := rec.Header().Get("Location"); got != "https://id.example/auth" {
 		t.Fatalf("location = %q", got)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != "portal_session_login" || cookies[0].Value != "bind" {
+		t.Fatalf("attempt cookie = %+v", cookies)
+	}
+	if !cookies[0].HttpOnly || cookies[0].Path != "/api/v1/session" {
+		t.Fatalf("attempt cookie must be HttpOnly and scoped to the session path: %+v", cookies[0])
 	}
 }
 
@@ -122,19 +130,30 @@ func TestCallbackSetsCookieAndRedirects(t *testing.T) {
 	}}
 	h := newRouter(t, login, &fakeSessions{}, "portal_session")
 
-	rec := serve(t, h, httptest.NewRequest(http.MethodGet, "/api/v1/session/callback?code=abc&state=st", nil))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/session/callback?code=abc&state=st", nil)
+	req.AddCookie(&http.Cookie{Name: "portal_session_login", Value: "bind"})
+
+	rec := serve(t, h, req)
 
 	if rec.Code != http.StatusFound {
 		t.Fatalf("status = %d, want 302", rec.Code)
 	}
-	if login.gotCode != "abc" || login.gotState != "st" {
-		t.Fatalf("callback received code=%q state=%q", login.gotCode, login.gotState)
+	if login.gotCode != "abc" || login.gotState != "st" || login.gotBinding != "bind" {
+		t.Fatalf("callback received code=%q state=%q binding=%q", login.gotCode, login.gotState, login.gotBinding)
 	}
-	cookies := rec.Result().Cookies()
-	if len(cookies) != 1 || cookies[0].Name != "portal_session" || cookies[0].Value != "token-value" {
-		t.Fatalf("unexpected cookies: %+v", cookies)
+	var sessionCookie *http.Cookie
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == "portal_session" {
+			sessionCookie = cookie
+		}
+		if cookie.Name == "portal_session_login" && cookie.Value != "" {
+			t.Fatalf("attempt cookie must be cleared: %+v", cookie)
+		}
 	}
-	if !cookies[0].HttpOnly {
+	if sessionCookie == nil || sessionCookie.Value != "token-value" {
+		t.Fatalf("session cookie = %+v", sessionCookie)
+	}
+	if !sessionCookie.HttpOnly {
 		t.Fatalf("session cookie must be HttpOnly")
 	}
 }
@@ -142,7 +161,9 @@ func TestCallbackSetsCookieAndRedirects(t *testing.T) {
 func TestCallbackReportsProviderError(t *testing.T) {
 	h := newRouter(t, &fakeLogin{}, &fakeSessions{}, "portal_session")
 
-	rec := serve(t, h, httptest.NewRequest(http.MethodGet, "/api/v1/session/callback?state=st&error=access_denied", nil))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/session/callback?state=st&error=access_denied", nil)
+	req.AddCookie(&http.Cookie{Name: "portal_session_login", Value: "bind"})
+	rec := serve(t, h, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rec.Code)
@@ -153,10 +174,52 @@ func TestCallbackRejectsUnknownState(t *testing.T) {
 	login := &fakeLogin{compErr: session.ErrInvalidState}
 	h := newRouter(t, login, &fakeSessions{}, "portal_session")
 
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/session/callback?code=abc&state=st", nil)
+	req.AddCookie(&http.Cookie{Name: "portal_session_login", Value: "bind"})
+	rec := serve(t, h, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestCallbackWithoutAttemptCookieCreatesNoSession(t *testing.T) {
+	login := &fakeLogin{result: session.LoginResult{
+		Token:   "token-value",
+		Session: auth.Session{UserID: uuid.New(), ExpiresAt: time.Now().Add(time.Hour)},
+	}}
+	h := newRouter(t, login, &fakeSessions{}, "portal_session")
+
 	rec := serve(t, h, httptest.NewRequest(http.MethodGet, "/api/v1/session/callback?code=abc&state=st", nil))
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	if login.gotCode != "" {
+		t.Fatalf("login must not be completed without the attempt cookie")
+	}
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == "portal_session" && cookie.Value != "" {
+			t.Fatalf("session cookie must not be set: %+v", cookie)
+		}
+	}
+}
+
+func TestCallbackWithForeignAttemptCookieCreatesNoSession(t *testing.T) {
+	login := &fakeLogin{compErr: session.ErrInvalidState}
+	h := newRouter(t, login, &fakeSessions{}, "portal_session")
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/session/callback?code=abc&state=st", nil)
+	req.AddCookie(&http.Cookie{Name: "portal_session_login", Value: "another-browser"})
+	rec := serve(t, h, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == "portal_session" && cookie.Value != "" {
+			t.Fatalf("session cookie must not be set: %+v", cookie)
+		}
 	}
 }
 
@@ -239,7 +302,7 @@ func TestLogoutRevokesAndClearsCookie(t *testing.T) {
 	}
 }
 
-func TestStubbedProjectEndpointIsForbiddenWithoutRole(t *testing.T) {
+func TestProjectEndpointIsForbiddenWithoutRole(t *testing.T) {
 	sessions := &fakeSessions{sessions: map[string]auth.Session{
 		"good": {UserID: uuid.New(), CSRFToken: "csrf-value"},
 	}}

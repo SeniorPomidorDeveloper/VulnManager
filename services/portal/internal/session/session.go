@@ -25,8 +25,8 @@ type Store interface {
 	CreateUser(ctx context.Context, tenant string, identity auth.Identity) (auth.User, error)
 	UpdateUserProfile(ctx context.Context, tenant string, id uuid.UUID, displayName, email string) error
 
-	SaveLoginFlow(ctx context.Context, state, verifier, nonce string) error
-	TakeLoginFlow(ctx context.Context, state string) (store.LoginFlow, error)
+	SaveLoginFlow(ctx context.Context, state, verifier, nonce, binding string) error
+	TakeLoginFlow(ctx context.Context, state, binding string, createdAfter time.Time) (store.LoginFlow, error)
 	DeleteExpiredLoginFlows(ctx context.Context, before time.Time) error
 
 	InsertSession(ctx context.Context, tenant string, userID uuid.UUID, tokenHash, csrf string, expiresAt time.Time) error
@@ -61,8 +61,9 @@ func New(st Store, provider Provider, cfg Config, log *slog.Logger) *Service {
 }
 
 type LoginStart struct {
-	URL   string
-	State string
+	URL     string
+	State   string
+	Binding string
 }
 
 type LoginResult struct {
@@ -83,28 +84,30 @@ func (s *Service) Begin(ctx context.Context) (LoginStart, error) {
 	if err != nil {
 		return LoginStart{}, err
 	}
-	if err := s.store.SaveLoginFlow(ctx, state, verifier, nonce); err != nil {
+	binding, err := auth.NewToken()
+	if err != nil {
+		return LoginStart{}, err
+	}
+	if err := s.store.SaveLoginFlow(ctx, state, verifier, nonce, binding); err != nil {
 		return LoginStart{}, err
 	}
 	if err := s.store.DeleteExpiredLoginFlows(ctx, s.cfg.Now().Add(-s.cfg.FlowTTL)); err != nil {
 		s.log.Warn("cannot delete expired login flows", "error", err)
 	}
 	return LoginStart{
-		URL:   s.provider.AuthCodeURL(state, nonce, auth.CodeChallenge(verifier)),
-		State: state,
+		URL:     s.provider.AuthCodeURL(state, nonce, auth.CodeChallenge(verifier)),
+		State:   state,
+		Binding: binding,
 	}, nil
 }
 
-func (s *Service) Complete(ctx context.Context, code, state string) (LoginResult, error) {
-	flow, err := s.store.TakeLoginFlow(ctx, state)
+func (s *Service) Complete(ctx context.Context, code, state, binding string) (LoginResult, error) {
+	flow, err := s.store.TakeLoginFlow(ctx, state, binding, s.cfg.Now().Add(-s.cfg.FlowTTL))
 	if errors.Is(err, store.ErrLoginFlowGone) {
 		return LoginResult{}, ErrInvalidState
 	}
 	if err != nil {
 		return LoginResult{}, err
-	}
-	if s.cfg.Now().Sub(flow.CreatedAt) > s.cfg.FlowTTL {
-		return LoginResult{}, ErrInvalidState
 	}
 
 	identity, err := s.provider.Exchange(ctx, code, flow.CodeVerifier, flow.Nonce)
