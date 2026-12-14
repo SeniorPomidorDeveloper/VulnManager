@@ -2,6 +2,7 @@ import os
 import pathlib
 
 INGEST_URL = os.environ.get('E2E_INGEST_URL', 'http://127.0.0.1:8080')
+INGEST_TOKEN = os.environ.get('E2E_INGEST_TOKEN', 'local-dev-token')
 DATABASE_DSN = os.environ.get(
     'E2E_DATABASE_DSN',
     'host=127.0.0.1 dbname=vulnmanager user=vulnmanager '
