@@ -217,3 +217,10 @@ LEFT JOIN cluster_member cm ON cm.tenant_id = f.tenant_id AND cm.finding_id = f.
 WHERE f.tenant_id = @tenant_id
   AND f.product_id = @product_id
   AND f.id = ANY(@ids::uuid[]);
+
+-- name: GetFindingRaw :one
+SELECT f.raw
+FROM finding f
+WHERE f.tenant_id = @tenant_id
+  AND f.product_id = @product_id
+  AND f.id = @id;

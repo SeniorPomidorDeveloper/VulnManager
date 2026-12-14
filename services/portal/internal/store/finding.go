@@ -3,9 +3,11 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"vulnmanager/services/portal/gen/db"
@@ -265,4 +267,15 @@ func decodeRatings(raw string) []findings.Rating {
 		return nil
 	}
 	return value
+}
+
+func (s *Store) FindingRaw(ctx context.Context, tenant, productID string, id uuid.UUID) ([]byte, bool, error) {
+	raw, err := s.q.GetFindingRaw(ctx, db.GetFindingRawParams{TenantID: tenant, ProductID: productID, ID: id})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("read raw finding: %w", err)
+	}
+	return raw, true, nil
 }
