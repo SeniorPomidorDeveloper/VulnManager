@@ -956,6 +956,57 @@ components:
           nullable: true
           format: uuid
           description: Отсутствует до завершения кластеризации или для находки без кластера.
+        enrichments:
+          type: array
+          description: >-
+            Записи обогащения находки по источникам, последняя на источник. Пустой список,
+            если обогащения ещё не было.
+          items:
+            $ref: '#/components/schemas/Enrichment'
+    Enrichment:
+      type: object
+      required: [source, source_version, lookup_id, observed_at, matches]
+      properties:
+        source:
+          type: string
+          description: Источник обогащения.
+          enum: [bdu]
+        source_version:
+          type: string
+          description: Версия каталога, по которой получен результат.
+        lookup_id:
+          type: string
+          description: Идентификатор, по которому искали запись в каталоге.
+        observed_at:
+          type: string
+          format: date-time
+        matches:
+          type: array
+          description: Совпавшие записи каталога.
+          items:
+            $ref: '#/components/schemas/EnrichmentMatch'
+    EnrichmentMatch:
+      type: object
+      required: [id]
+      additionalProperties: true
+      description: Запись каталога как есть; набор полей зависит от источника.
+      properties:
+        id:
+          type: string
+          description: Идентификатор записи каталога, например BDU:2024-00001.
+        title:
+          type: string
+        severity:
+          type: string
+        cves:
+          type: array
+          items:
+            type: string
+        cvss:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
     VulnerabilityId:
       type: object
       required: [source, value]
