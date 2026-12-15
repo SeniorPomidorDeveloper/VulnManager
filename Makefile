@@ -33,7 +33,7 @@ go-cache:
 debuild-image:
 	docker build -q -t $(DEBUILD_IMAGE) deploy/local/debuild
 
-deb: deb-ingest deb-normalize deb-processing
+deb: deb-ingest deb-normalize deb-processing deb-enrichment
 
 deb-ingest: go-cache debuild-image
 	$(call GODOCKER,services/ingest,make binary)
@@ -50,7 +50,12 @@ deb-processing: go-cache debuild-image
 	mkdir -p services/processing/dist
 	$(call DEBUILD,processing)
 
-image: image-ingest image-normalize image-processing
+deb-enrichment: go-cache debuild-image
+	$(call GODOCKER,services/enrichment,make binary)
+	mkdir -p services/enrichment/dist
+	$(call DEBUILD,enrichment)
+
+image: image-ingest image-normalize image-processing image-enrichment
 
 image-ingest:
 	$(call IMAGE,ingest)
@@ -60,6 +65,9 @@ image-normalize:
 
 image-processing:
 	$(call IMAGE,processing)
+
+image-enrichment:
+	$(call IMAGE,enrichment)
 
 build: deb image
 
@@ -94,6 +102,7 @@ test-services: go-cache
 	$(call GODOCKER,services/ingest,make ci)
 	$(call GODOCKER,services/normalize,make ci)
 	$(call GODOCKER,services/processing,make ci)
+	$(call GODOCKER,services/enrichment,make ci)
 	$(call GODOCKER,services/portal,make ci)
 
 e2e-image:

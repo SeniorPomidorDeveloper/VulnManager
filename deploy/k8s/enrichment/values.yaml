@@ -1,0 +1,9 @@
+replicas: 2
+image: vulnmanager/enrichment:0.0.1
+existingSecret: enrichment-env
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi

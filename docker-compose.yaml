@@ -235,6 +235,67 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7.4.2-alpine
+    profiles: ["full"]
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  enrichment-db:
+    image: postgres:16.6-alpine3.20
+    profiles: ["full"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    env_file:
+      - deploy/local/postgres.env
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        psql
+        "host=postgres dbname=$$POSTGRES_DB user=$$POSTGRES_USER password=$$POSTGRES_PASSWORD"
+        -v ON_ERROR_STOP=1 -f /seed/enrichment-db.sql
+    volumes:
+      - ./deploy/local/enrichment-db.sql:/seed/enrichment-db.sql:ro
+    restart: "no"
+
+  enrichment:
+    build:
+      context: ./services/enrichment/dist
+      dockerfile: ../Dockerfile
+      args:
+        DEB: vulnmanager-enrichment_0.0.1_amd64.deb
+    image: vulnmanager/enrichment:0.0.1
+    profiles: ["full"]
+    restart: unless-stopped
+    depends_on:
+      enrichment-db:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - deploy/local/enrichment.env
+    environment:
+      ENRICHMENT_BDU_URL: ${ENRICHMENT_BDU_URL:-https://bdu.fstec.ru/files/documents/vulxml.zip}
+      ENRICHMENT_BDU_MIN_RECORDS: ${ENRICHMENT_BDU_MIN_RECORDS:-1000}
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - exec 3<>/dev/tcp/127.0.0.1/8085 && printf 'GET /ping HTTP/1.0\r\n\r\n' >&3 && grep -q ok <&3
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
 volumes:
   keycloak-db-data:
   postgres-data:

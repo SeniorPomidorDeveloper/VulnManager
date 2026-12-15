@@ -223,3 +223,15 @@ make integration     # в каталоге ingest, normalize или processing, 
   (профили `infra`, `core`).
 - Общий `Makefile`: `make up`, `make test`, `make e2e`.
 - Тесты: юнит, интеграционные на testsuite, сквозные на pytest.
+
+## Обогащение через БДУ ФСТЭК
+
+Профиль `full` запускает `enrichment` и Redis. Сервис скачивает выгрузку БДУ,
+индексирует записи и сопоставляет находки по CVE и БДУ ID. Несколько реплик
+используют общие PostgreSQL, Redis и RabbitMQ. История результатов хранится в
+`finding_enrichment`.
+
+Адрес выгрузки задаёт `ENRICHMENT_BDU_URL`, минимальное число записей —
+`ENRICHMENT_BDU_MIN_RECORDS`. Для проверки сертификата БДУ может потребоваться
+доверенная цепочка Минцифры через `SSL_CERT_FILE`. В Kubernetes используйте чарт
+`deploy/k8s/enrichment` и Secret с адресами PostgreSQL, RabbitMQ и Redis.

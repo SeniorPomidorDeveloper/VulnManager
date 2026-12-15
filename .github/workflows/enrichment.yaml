@@ -1,0 +1,35 @@
+name: enrichment
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+jobs:
+  ci:
+    runs-on: ubuntu-24.04
+    env:
+      ENRICHMENT_TEST_DATABASE_URL: postgres://enrichment:enrichment@localhost:5432/enrichment?sslmode=disable
+    services:
+      postgres:
+        image: postgres:16.6-alpine3.20
+        env:
+          POSTGRES_USER: enrichment
+          POSTGRES_PASSWORD: enrichment
+          POSTGRES_DB: enrichment
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U enrichment -d enrichment"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: services/enrichment
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-go@v5.4.0
+        with:
+          go-version: "1.23.6"
+          cache-dependency-path: services/enrichment/go.sum
+      - run: make ci
