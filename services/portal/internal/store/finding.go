@@ -157,7 +157,7 @@ func (s *Store) ListFindingIDs(ctx context.Context, tenant, productID string, fi
 	}
 }
 
-func (s *Store) FindingsByIDs(ctx context.Context, tenant, productID string, ids []uuid.UUID) ([]findings.Finding, error) {
+func (s *Store) findingsByIDs(ctx context.Context, tenant, productID string, ids []uuid.UUID) ([]findings.Finding, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -237,10 +237,7 @@ func decodeDiagnostics(raw []byte) []map[string]any {
 	}
 	var value []map[string]any
 	if err := json.Unmarshal(raw, &value); err != nil {
-		return []map[string]any{}
-	}
-	if value == nil {
-		return []map[string]any{}
+		return nil
 	}
 	return value
 }
@@ -278,4 +275,49 @@ func (s *Store) FindingRaw(ctx context.Context, tenant, productID string, id uui
 		return nil, false, fmt.Errorf("read raw finding: %w", err)
 	}
 	return raw, true, nil
+}
+
+func (s *Store) FindingsByIDs(ctx context.Context, tenant, productID string, ids []uuid.UUID) ([]findings.Finding, error) {
+	items, err := s.findingsByIDs(ctx, tenant, productID, ids)
+	if err != nil || len(items) == 0 {
+		return items, err
+	}
+	byID, err := s.enrichmentsByFinding(ctx, tenant, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].Enrichments = byID[items[i].ID]
+	}
+	return items, nil
+}
+
+func (s *Store) enrichmentsByFinding(ctx context.Context, tenant string, ids []uuid.UUID) (map[uuid.UUID][]findings.Enrichment, error) {
+	rows, err := s.q.ListFindingEnrichments(ctx, db.ListFindingEnrichmentsParams{TenantID: tenant, FindingIds: ids})
+	if err != nil {
+		return nil, fmt.Errorf("list finding enrichments: %w", err)
+	}
+	byID := make(map[uuid.UUID][]findings.Enrichment, len(rows))
+	for _, row := range rows {
+		enrichment := findings.Enrichment{
+			Source:        row.Source,
+			SourceVersion: row.SourceVersion,
+			LookupID:      row.LookupID,
+			ObservedAt:    row.ObservedAt,
+			Matches:       decodeMatches(row.Data),
+		}
+		byID[row.FindingID] = append(byID[row.FindingID], enrichment)
+	}
+	return byID, nil
+}
+
+func decodeMatches(raw []byte) []map[string]any {
+	if len(raw) == 0 {
+		return nil
+	}
+	var value []map[string]any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil
+	}
+	return value
 }

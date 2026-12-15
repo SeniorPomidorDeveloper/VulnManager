@@ -84,6 +84,14 @@ type Component struct {
 	Version   string
 }
 
+type Enrichment struct {
+	Source        string
+	SourceVersion string
+	LookupID      string
+	ObservedAt    time.Time
+	Matches       []map[string]any
+}
+
 type Finding struct {
 	ID            uuid.UUID
 	ScanID        uuid.UUID
@@ -107,6 +115,7 @@ type Finding struct {
 	AlgoVersion   string
 	Diagnostics   []map[string]any
 	ClusterID     *uuid.UUID
+	Enrichments   []Enrichment
 }
 
 type Page struct {

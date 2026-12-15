@@ -183,5 +183,73 @@ func findingModel(finding findings.Finding) api.Finding {
 		})
 	}
 	model.Ratings = ratings
+	enrichments := enrichmentModels(finding.Enrichments)
+	model.Enrichments = &enrichments
 	return model
+}
+
+func enrichmentModels(items []findings.Enrichment) []api.Enrichment {
+	models := make([]api.Enrichment, 0, len(items))
+	for _, item := range items {
+		matches := make([]api.EnrichmentMatch, 0, len(item.Matches))
+		for _, match := range item.Matches {
+			models := api.EnrichmentMatch{Id: matchID(match)}
+			if title, ok := match["title"].(string); ok {
+				models.Title = &title
+			}
+			if severity, ok := match["severity"].(string); ok {
+				models.Severity = &severity
+			}
+			if cves := stringSlice(match["cves"]); len(cves) > 0 {
+				models.Cves = &cves
+			}
+			if cvss := objectSlice(match["cvss"]); len(cvss) > 0 {
+				models.Cvss = &cvss
+			}
+			matches = append(matches, models)
+		}
+		models = append(models, api.Enrichment{
+			Source:        api.EnrichmentSource(item.Source),
+			SourceVersion: item.SourceVersion,
+			LookupId:      item.LookupID,
+			ObservedAt:    item.ObservedAt,
+			Matches:       matches,
+		})
+	}
+	return models
+}
+
+func matchID(match map[string]any) string {
+	if id, ok := match["id"].(string); ok {
+		return id
+	}
+	return ""
+}
+
+func stringSlice(value any) []string {
+	items, ok := value.([]any)
+	if !ok {
+		return nil
+	}
+	result := make([]string, 0, len(items))
+	for _, item := range items {
+		if text, ok := item.(string); ok {
+			result = append(result, text)
+		}
+	}
+	return result
+}
+
+func objectSlice(value any) []map[string]any {
+	items, ok := value.([]any)
+	if !ok {
+		return nil
+	}
+	result := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		if object, ok := item.(map[string]any); ok {
+			result = append(result, object)
+		}
+	}
+	return result
 }
