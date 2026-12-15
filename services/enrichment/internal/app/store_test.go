@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"context"
@@ -47,7 +47,7 @@ func testPool(t *testing.T, ctx context.Context, dsn string) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	dir := "../../db/vulnmanager/migrations"
+	dir := "../../../../db/vulnmanager/migrations"
 	for _, name := range []string{
 		"V0005__import_run_finding.sql", "V0007__finding_vuln_id.sql",
 		"V0013__finding_fingerprint.sql", "V0024__finding_enrichment.sql",

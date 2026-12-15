@@ -13,6 +13,6 @@ package:
 	mv ../$(DEB) dist/
 
 ci:
-	test -z "$$(gofmt -l *.go)"
+	test -z "$$(gofmt -l $$(find . -name '*.go'))"
 	go vet ./...
 	go test -race ./...
