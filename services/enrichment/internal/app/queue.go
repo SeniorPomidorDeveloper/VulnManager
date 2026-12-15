@@ -7,6 +7,7 @@ import (
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
+	"vulnmanager/services/enrichment/gen/db"
 )
 
 const (
@@ -87,15 +88,12 @@ func (s *service) publishWakeups(parent context.Context, ch *amqp.Channel) error
 		return err
 	}
 	defer tx.Rollback(context.Background())
-	var locked bool
-	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(840498, 2)").Scan(&locked); err != nil || !locked {
+	q := db.New(tx)
+	locked, err := q.LockJobPublisher(ctx)
+	if err != nil || !locked {
 		return err
 	}
-	var pending int
-	err = tx.QueryRow(ctx, `SELECT count(*) FROM (
-		SELECT 1 FROM bdu_enrichment_job WHERE available_at <= now()
-		AND EXISTS (SELECT 1 FROM bdu_snapshot WHERE singleton) LIMIT 32
-	)`).Scan(&pending)
+	pending, err := q.CountReadyJobs(ctx)
 	if err != nil || pending == 0 {
 		return err
 	}
@@ -103,7 +101,7 @@ func (s *service) publishWakeups(parent context.Context, ch *amqp.Channel) error
 	if err != nil {
 		return err
 	}
-	for i := queue.Messages; i < pending; i++ {
+	for i := int64(queue.Messages); i < pending; i++ {
 		err := ch.PublishWithContext(ctx, "", queueName, false, false, amqp.Publishing{
 			Headers: amqp.Table{"schema": schemaName, "schema_version": schemaVersion},
 			Type:    eventType, ContentType: contentType, DeliveryMode: amqp.Persistent,

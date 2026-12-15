@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
+	"vulnmanager/services/enrichment/gen/db"
 	"vulnmanager/services/enrichment/internal/catalog"
 )
 
@@ -60,13 +62,13 @@ func (s *service) importCatalog(ctx context.Context) (resultErr error) {
 		return err
 	}
 	defer tx.Rollback(context.Background())
-	var locked bool
-	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(840498, 1)").Scan(&locked); err != nil || !locked {
+	q := db.New(tx)
+	locked, err := q.LockSnapshotImport(ctx)
+	if err != nil || !locked {
 		return err
 	}
-	var current string
-	var loaded time.Time
-	err = tx.QueryRow(ctx, "SELECT checksum, imported_at FROM bdu_snapshot WHERE singleton").Scan(&current, &loaded)
+	snapshot, err := q.GetSnapshot(ctx)
+	current, loaded := snapshot.Checksum, snapshot.ImportedAt.Time
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -98,10 +100,7 @@ func (s *service) importCatalog(ctx context.Context) (resultErr error) {
 			return err
 		}
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO bdu_snapshot (version, checksum) VALUES (gen_random_uuid()::text, $1)
-		ON CONFLICT (singleton) DO UPDATE SET
-			version = CASE WHEN bdu_snapshot.checksum = EXCLUDED.checksum THEN bdu_snapshot.version ELSE EXCLUDED.version END,
-			checksum = EXCLUDED.checksum, imported_at = now()`, version)
+	err = q.UpsertSnapshot(ctx, version)
 	if err != nil {
 		return err
 	}
@@ -115,7 +114,7 @@ func (s *service) importCatalog(ctx context.Context) (resultErr error) {
 
 type job struct {
 	tenant string
-	run    string
+	run    pgtype.UUID
 }
 
 func (s *service) processJob(ctx context.Context) (bool, error) {
@@ -124,18 +123,16 @@ func (s *service) processJob(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback(context.Background())
-	var version string
-	err = tx.QueryRow(ctx, "SELECT version FROM bdu_snapshot WHERE singleton").Scan(&version)
+	q := db.New(tx)
+	snapshot, err := q.GetSnapshot(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	var task job
-	err = tx.QueryRow(ctx, `SELECT tenant_id, import_run_id::text FROM bdu_enrichment_job
-		WHERE available_at <= now() ORDER BY available_at, tenant_id, import_run_id
-		LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&task.tenant, &task.run)
+	row, err := q.ClaimJob(ctx)
+	task := job{tenant: row.TenantID, run: row.ImportRunID}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -147,14 +144,11 @@ func (s *service) processJob(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := s.enrich(ctx, work, task, version); err != nil {
+	if err := s.enrich(ctx, work, task, snapshot.Version); err != nil {
 		if rollbackErr := work.Rollback(ctx); rollbackErr != nil {
 			return true, errors.Join(err, rollbackErr)
 		}
-		_, retryErr := tx.Exec(ctx, `UPDATE bdu_enrichment_job
-			SET attempts = attempts + 1,
-			    available_at = now() + make_interval(secs => LEAST(300, (1 << LEAST(attempts, 8))))
-			WHERE tenant_id = $1 AND import_run_id = $2::text::uuid`, task.tenant, task.run)
+		retryErr := q.RetryJob(ctx, db.RetryJobParams{TenantID: task.tenant, ImportRunID: task.run})
 		if retryErr == nil {
 			retryErr = tx.Commit(ctx)
 		}
@@ -163,7 +157,7 @@ func (s *service) processJob(ctx context.Context) (bool, error) {
 	if err := work.Commit(ctx); err != nil {
 		return true, err
 	}
-	_, err = tx.Exec(ctx, "DELETE FROM bdu_enrichment_job WHERE tenant_id = $1 AND import_run_id = $2::text::uuid", task.tenant, task.run)
+	err = q.DeleteJob(ctx, db.DeleteJobParams{TenantID: task.tenant, ImportRunID: task.run})
 	if err != nil {
 		return true, err
 	}
@@ -173,31 +167,12 @@ func (s *service) processJob(ctx context.Context) (bool, error) {
 func (s *service) enrich(ctx context.Context, tx pgx.Tx, task job, version string) (resultErr error) {
 	ctx, span := startSpan(ctx, "bdu.enrich_run")
 	defer func() { endSpan(span, resultErr) }()
-	const selectIDs = `SELECT DISTINCT vuln_id FROM finding WHERE tenant_id = $1
-		AND import_run_id = $2::text::uuid AND vuln_source IN ('bdu', 'cve')`
-	rows, err := tx.Query(ctx, selectIDs, task.tenant, task.run)
+	q := db.New(tx)
+	ids, err := q.ListFindingIdentifiers(ctx, db.ListFindingIdentifiersParams{TenantID: task.tenant, ImportRunID: task.run})
 	if err != nil {
 		return err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return err
-	}
-	const save = `
-		INSERT INTO finding_enrichment (finding_id, tenant_id, source, source_version, lookup_id, data)
-		SELECT f.id, f.tenant_id, 'bdu', $3, f.vuln_id, matches.value
-		FROM jsonb_each($4::jsonb) matches
-		JOIN finding f ON f.tenant_id = $1 AND f.import_run_id = $2::text::uuid
-			AND f.vuln_id = matches.key AND f.vuln_source IN ('bdu', 'cve')
-		WHERE NOT EXISTS (
-			SELECT 1 FROM LATERAL (
-				SELECT e.data FROM finding_enrichment e
-				WHERE e.tenant_id = f.tenant_id AND e.finding_id = f.id AND e.source = 'bdu'
-				ORDER BY e.observed_at DESC, e.source_version DESC LIMIT 1
-			) last WHERE last.data = matches.value
-		)
-		ON CONFLICT (finding_id, source, source_version) DO NOTHING
-	`
+
 	for start := 0; start < len(ids); start += 512 {
 		matches, err := s.lookup(ctx, tx, version, ids[start:min(start+512, len(ids))])
 		if err != nil {
@@ -207,7 +182,7 @@ func (s *service) enrich(ctx context.Context, tx pgx.Tx, task job, version strin
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, save, task.tenant, task.run, version, data); err != nil {
+		if err := q.SaveFindingEnrichment(ctx, db.SaveFindingEnrichmentParams{TenantID: task.tenant, ImportRunID: task.run, SourceVersion: version, Column4: data}); err != nil {
 			return err
 		}
 	}
