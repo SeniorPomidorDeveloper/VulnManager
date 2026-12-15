@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"vulnmanager/services/enrichment/gen/db"
 )
 
 func cacheKey(namespace, version, id string) string {
@@ -40,22 +41,14 @@ func (s *service) lookup(ctx context.Context, tx pgx.Tx, version string, ids []s
 	if len(missing) == 0 {
 		return out, nil
 	}
-	rows, err := tx.Query(ctx, "SELECT identifier, matches FROM bdu_lookup WHERE identifier = ANY($1::text[])", missing)
+	rows, err := db.New(tx).GetCatalogMatches(ctx, missing)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var data []byte
-		if err := rows.Scan(&id, &data); err != nil {
-			return nil, err
-		}
-		out[id] = data
+	for _, row := range rows {
+		out[row.Identifier] = row.Matches
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
+
 	if cacheErr == nil {
 		writeCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 		defer cancel()

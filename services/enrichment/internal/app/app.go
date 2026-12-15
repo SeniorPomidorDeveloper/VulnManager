@@ -19,6 +19,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
+	"vulnmanager/services/enrichment/gen/db"
 )
 
 type config struct {
@@ -152,9 +153,8 @@ func run(parent context.Context, cfg config, log *slog.Logger) error {
 				s.metrics.imports.WithLabelValues("error").Inc()
 				log.Error("cannot refresh BDU snapshot", "error", err)
 			}
-			var verified time.Time
-			if err := pool.QueryRow(importCtx, "SELECT imported_at FROM bdu_snapshot WHERE singleton").Scan(&verified); err == nil {
-				s.metrics.lastVerified.Set(float64(verified.Unix()))
+			if snapshot, err := db.New(pool).GetSnapshot(importCtx); err == nil {
+				s.metrics.lastVerified.Set(float64(snapshot.ImportedAt.Time.Unix()))
 			}
 		})
 	}()

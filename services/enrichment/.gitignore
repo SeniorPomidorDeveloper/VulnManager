@@ -5,3 +5,5 @@
 /debian/files
 /debian/vulnmanager-enrichment/
 /debian/*.substvars
+
+/gen/
