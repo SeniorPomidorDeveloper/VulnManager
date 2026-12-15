@@ -1,0 +1,7 @@
+/bin/
+/dist/
+/debian/.debhelper/
+/debian/debhelper-build-stamp
+/debian/files
+/debian/vulnmanager-enrichment/
+/debian/*.substvars
