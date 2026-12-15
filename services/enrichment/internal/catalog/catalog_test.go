@@ -1,4 +1,4 @@
-package app
+package catalog
 
 import (
 	"archive/zip"
@@ -9,7 +9,7 @@ import (
 
 const fixture = `<vulnerabilities>
 <vul><identifier>BDU:2024-00001</identifier><name>Test entry</name><severity>High</severity>
-<cvss><vector score="7.5">test-vector</vector></cvss>
+<cvss><vector score="7.5">test-Vector</vector></cvss>
 <identifiers><identifier type="CVE"> cve-2024-1234 </identifier>
 <identifier type="CVE">CVE-2024-1234</identifier>
 <identifier type="OTHER">CVE-2024-5678</identifier></identifiers></vul>
@@ -37,13 +37,13 @@ func zipFixture(t *testing.T, data string) []byte {
 
 func TestCatalogKeepsExplicitAliasesAndBDUOnlyEntries(t *testing.T) {
 	archive := zipFixture(t, fixture)
-	reader, err := catalogXML(bytes.NewReader(archive), int64(len(archive)))
+	reader, err := OpenXML(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	var records []card
-	n, err := parseCatalog(reader, func(record card) error {
+	var records []Card
+	n, err := Parse(reader, func(record Card) error {
 		records = append(records, record)
 		return nil
 	})
@@ -65,7 +65,7 @@ func TestCatalogRejectsInvalidOrTruncatedExport(t *testing.T) {
 		strings.TrimSuffix(fixture, "</vulnerabilities>"),
 		strings.Replace(fixture, "BDU:2024-00001", "invalid", 1),
 	} {
-		if _, err := parseCatalog(strings.NewReader(data), func(card) error { return nil }); err == nil {
+		if _, err := Parse(strings.NewReader(data), func(Card) error { return nil }); err == nil {
 			t.Fatal("broken export was accepted")
 		}
 	}

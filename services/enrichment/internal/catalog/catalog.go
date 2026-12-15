@@ -1,4 +1,4 @@
-package app
+package catalog
 
 import (
 	"archive/zip"
@@ -31,15 +31,15 @@ var (
 	cvePattern = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
 )
 
-type card struct {
+type Card struct {
 	ID       string   `json:"id"`
 	CVEs     []string `json:"cves,omitempty"`
 	Title    string   `json:"title,omitempty"`
 	Severity string   `json:"severity,omitempty"`
-	CVSS     []vector `json:"cvss,omitempty"`
+	CVSS     []Vector `json:"cvss,omitempty"`
 }
 
-type vector struct {
+type Vector struct {
 	Value string `xml:",chardata" json:"vector"`
 	Score string `xml:"score,attr" json:"score,omitempty"`
 }
@@ -48,14 +48,14 @@ type xmlCard struct {
 	ID       string   `xml:"identifier"`
 	Title    string   `xml:"name"`
 	Severity string   `xml:"severity"`
-	CVSS     []vector `xml:"cvss>vector"`
+	CVSS     []Vector `xml:"cvss>vector"`
 	IDs      []struct {
 		Type  string `xml:"type,attr"`
 		Value string `xml:",chardata"`
 	} `xml:"identifiers>identifier"`
 }
 
-func parseCatalog(r io.Reader, emit func(card) error) (int, error) {
+func Parse(r io.Reader, emit func(Card) error) (int, error) {
 	dec := xml.NewDecoder(r)
 	depth, count := 0, 0
 	root := false
@@ -90,7 +90,7 @@ func parseCatalog(r io.Reader, emit func(card) error) (int, error) {
 			if !bduPattern.MatchString(id) {
 				return count, fmt.Errorf("invalid BDU identifier in entry %d", count+1)
 			}
-			record := card{ID: id, Title: row.Title, Severity: row.Severity, CVSS: row.CVSS}
+			record := Card{ID: id, Title: row.Title, Severity: row.Severity, CVSS: row.CVSS}
 			seen := map[string]bool{}
 			for _, alias := range row.IDs {
 				value := strings.ToUpper(strings.TrimSpace(alias.Value))
@@ -110,7 +110,7 @@ func parseCatalog(r io.Reader, emit func(card) error) (int, error) {
 	}
 }
 
-func download(ctx context.Context, client *http.Client, url string) (*os.File, int64, string, error) {
+func Download(ctx context.Context, client *http.Client, url string) (*os.File, int64, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, 0, "", err
@@ -130,7 +130,7 @@ func download(ctx context.Context, client *http.Client, url string) (*os.File, i
 	digest := sha256.New()
 	n, err := io.Copy(io.MultiWriter(f, digest), io.LimitReader(res.Body, maxArchive+1))
 	if err != nil || n > maxArchive {
-		removeTemp(f)
+		RemoveTemp(f)
 		if err != nil {
 			return nil, 0, "", err
 		}
@@ -139,12 +139,12 @@ func download(ctx context.Context, client *http.Client, url string) (*os.File, i
 	return f, n, "v1-" + hex.EncodeToString(digest.Sum(nil)), nil
 }
 
-func removeTemp(f *os.File) {
+func RemoveTemp(f *os.File) {
 	_ = f.Close()
 	_ = os.Remove(f.Name())
 }
 
-func catalogXML(r io.ReaderAt, size int64) (io.ReadCloser, error) {
+func OpenXML(r io.ReaderAt, size int64) (io.ReadCloser, error) {
 	z, err := zip.NewReader(r, size)
 	if err != nil {
 		return nil, err
@@ -165,7 +165,7 @@ func catalogXML(r io.ReaderAt, size int64) (io.ReadCloser, error) {
 	return entry.Open()
 }
 
-func stageCatalog(ctx context.Context, tx pgx.Tx, xmlReader io.Reader, minRecords int) error {
+func Stage(ctx context.Context, tx pgx.Tx, xmlReader io.Reader, minRecords int) error {
 	rows := make([][]any, 0, stageBatch)
 	flush := func() error {
 		if len(rows) == 0 {
@@ -175,7 +175,7 @@ func stageCatalog(ctx context.Context, tx pgx.Tx, xmlReader io.Reader, minRecord
 		rows = rows[:0]
 		return err
 	}
-	count, err := parseCatalog(xmlReader, func(record card) error {
+	count, err := Parse(xmlReader, func(record Card) error {
 		data, err := json.Marshal(record)
 		if err != nil {
 			return err

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -67,6 +69,34 @@ func execSQL(t *testing.T, ctx context.Context, pool *pgxpool.Pool, sql string, 
 	if _, err := pool.Exec(ctx, sql, args...); err != nil {
 		t.Fatal(err)
 	}
+}
+
+const fixture = `<vulnerabilities>
+<vul><identifier>BDU:2024-00001</identifier><name>Test entry</name><severity>High</severity>
+<cvss><Vector score="7.5">test-Vector</Vector></cvss>
+<identifiers><identifier type="CVE"> cve-2024-1234 </identifier>
+<identifier type="CVE">CVE-2024-1234</identifier>
+<identifier type="OTHER">CVE-2024-5678</identifier></identifiers></vul>
+<vul><identifier>BDU:2024-00002</identifier><identifiers>
+<identifier type="CVE">CVE-2024-1234</identifier></identifiers></vul>
+<vul><identifier>BDU:2024-00003</identifier></vul>
+</vulnerabilities>`
+
+func zipFixture(t *testing.T, data string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	f, err := w.Create("vulxml.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte(data)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }
 
 func TestEnrichmentReplaysOnlyAffectedRunsAndSurvivesCacheFailure(t *testing.T) {

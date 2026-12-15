@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+
+	"vulnmanager/services/enrichment/internal/catalog"
 )
 
 type service struct {
@@ -71,13 +73,13 @@ func (s *service) importCatalog(ctx context.Context) (resultErr error) {
 	if time.Since(loaded) < s.config.refresh {
 		return nil
 	}
-	f, size, version, err := download(ctx, s.client, s.config.catalogURL)
+	f, size, version, err := catalog.Download(ctx, s.client, s.config.catalogURL)
 	if err != nil {
 		return err
 	}
-	defer removeTemp(f)
+	defer catalog.RemoveTemp(f)
 	if current != version {
-		reader, err := catalogXML(f, size)
+		reader, err := catalog.OpenXML(f, size)
 		if err != nil {
 			return err
 		}
@@ -89,7 +91,7 @@ func (s *service) importCatalog(ctx context.Context) (resultErr error) {
 		if _, err := tx.Exec(ctx, createStage); err != nil {
 			return err
 		}
-		if err := stageCatalog(ctx, tx, reader, s.config.minRecords); err != nil {
+		if err := catalog.Stage(ctx, tx, reader, s.config.minRecords); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, activateCatalog); err != nil {
