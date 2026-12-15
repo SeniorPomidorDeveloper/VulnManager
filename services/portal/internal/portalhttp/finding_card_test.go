@@ -198,3 +198,78 @@ func findingsRouterWithClusters(t *testing.T, fake *fakeFindings, clusterFake *f
 		guard, projectGuard, discardLogger(),
 	)
 }
+
+func TestGetFindingReturnsEnrichments(t *testing.T) {
+	cves := []any{"CVE-2024-0001"}
+	cvss := []any{map[string]any{"vector": "AV:N/AC:L", "score": "9.8"}}
+	fake := &fakeFindings{finding: findings.Finding{
+		ID:    uuid.New(),
+		Title: "card",
+		Enrichments: []findings.Enrichment{{
+			Source:        "bdu",
+			SourceVersion: "2024.11",
+			LookupID:      "BDU:2024-00001",
+			ObservedAt:    time.Now(),
+			Matches: []map[string]any{{
+				"id":       "BDU:2024-00001",
+				"title":    "Уязвимость",
+				"severity": "critical",
+				"cves":     cves,
+				"cvss":     cvss,
+			}},
+		}},
+	}}
+	h := findingsRouter(t, fake, map[string]access.Role{"shop": access.RoleMember})
+
+	rec := serve(t, h, findingsRequest("/api/v1/projects/shop/findings/"+fake.finding.ID.String()))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var card struct {
+		Enrichments []struct {
+			Source        string `json:"source"`
+			SourceVersion string `json:"source_version"`
+			LookupID      string `json:"lookup_id"`
+			Matches       []struct {
+				ID       string   `json:"id"`
+				Title    string   `json:"title"`
+				Severity string   `json:"severity"`
+				Cves     []string `json:"cves"`
+			} `json:"matches"`
+		} `json:"enrichments"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &card); err != nil {
+		t.Fatal(err)
+	}
+	if len(card.Enrichments) != 1 {
+		t.Fatalf("enrichments = %s", rec.Body.String())
+	}
+	enrichment := card.Enrichments[0]
+	if enrichment.Source != "bdu" || enrichment.SourceVersion != "2024.11" || enrichment.LookupID != "BDU:2024-00001" {
+		t.Fatalf("enrichment = %+v", enrichment)
+	}
+	if len(enrichment.Matches) != 1 || enrichment.Matches[0].ID != "BDU:2024-00001" || enrichment.Matches[0].Severity != "critical" {
+		t.Fatalf("matches = %+v", enrichment.Matches)
+	}
+	if len(enrichment.Matches[0].Cves) != 1 || enrichment.Matches[0].Cves[0] != "CVE-2024-0001" {
+		t.Fatalf("cves = %+v", enrichment.Matches[0].Cves)
+	}
+}
+
+func TestGetFindingWithoutEnrichmentsReturnsEmptyList(t *testing.T) {
+	fake := &fakeFindings{finding: findings.Finding{ID: uuid.New(), Title: "card"}}
+	h := findingsRouter(t, fake, map[string]access.Role{"shop": access.RoleMember})
+
+	rec := serve(t, h, findingsRequest("/api/v1/projects/shop/findings/"+fake.finding.ID.String()))
+
+	var card struct {
+		Enrichments []map[string]any `json:"enrichments"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &card); err != nil {
+		t.Fatal(err)
+	}
+	if card.Enrichments == nil || len(card.Enrichments) != 0 {
+		t.Fatalf("enrichments = %s", rec.Body.String())
+	}
+}
