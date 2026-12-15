@@ -14,6 +14,7 @@ jobs:
     outputs:
       model: ${{ steps.filter.outputs.model }}
       processing: ${{ steps.filter.outputs.processing }}
+      enrichment: ${{ steps.filter.outputs.enrichment }}
       pipeline: ${{ steps.filter.outputs.pipeline }}
       ingest: ${{ steps.filter.outputs.ingest }}
       normalize: ${{ steps.filter.outputs.normalize }}
@@ -35,6 +36,10 @@ jobs:
             processing:
               - "services/processing/**"
               - ".github/workflows/processing.yaml"
+            enrichment:
+              - "services/enrichment/**"
+              - "db/vulnmanager/migrations/**"
+              - ".github/workflows/enrichment.yaml"
             pipeline:
               - "modules/pipeline/**"
               - ".github/workflows/pipeline.yaml"
@@ -81,6 +86,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.processing == 'true'
     uses: ./.github/workflows/processing.yaml
+
+  enrichment:
+    needs: changes
+    if: needs.changes.outputs.enrichment == 'true'
+    uses: ./.github/workflows/enrichment.yaml
 
   pipeline:
     needs: changes
@@ -132,6 +142,7 @@ jobs:
       - changes
       - model
       - processing
+      - enrichment
       - pipeline
       - ingest
       - normalize
