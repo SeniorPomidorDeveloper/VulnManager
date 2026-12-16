@@ -11,13 +11,14 @@ E2E_IMAGE ?= vulnmanager/e2e:1
 E2E = docker run --rm --network $(PROJECT)_default -v $(CURDIR):/src -w /src/tests/e2e -u $$(id -u):$$(id -g) -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e E2E_INGEST_URL=http://nginx -e 'E2E_DATABASE_DSN=host=postgres dbname=vulnmanager user=vulnmanager password=vulnmanager-local-dev' $(E2E_IMAGE) sh -c "python -m flake8 . && python -m pytest -o cache_dir=/tmp/pytest"
 DEBUILD = docker run --rm -v $(CURDIR)/services/$(1):/w/src -u $$(id -u):$$(id -g) -e HOME=/tmp -w /w/src $(DEBUILD_IMAGE) make package
 
-.PHONY: help go-cache debuild-image e2e-image deb deb-ingest deb-normalize deb-processing image image-ingest image-normalize image-processing build up infra down clean db-clean logs ps test test-modules test-services e2e
+.PHONY: help go-cache debuild-image e2e-image deb deb-ingest deb-normalize deb-processing deb-enrichment deb-portal image image-ingest image-normalize image-processing image-enrichment image-portal image-frontend build up test-up infra down clean db-clean logs ps test test-modules test-services e2e
 
 help:
 	@echo "deb       - собрать .deb всех сервисов"
-	@echo "image     - собрать образы из готовых .deb"
+	@echo "image     - собрать образы Go-сервисов из .deb и образ фронтенда"
 	@echo "build     - deb + image"
 	@echo "up        - собрать и поднять стенд (PROFILE=core|full)"
+	@echo "test-up   - собрать и поднять полный тестовый стенд (PROJECT=<имя>)"
 	@echo "infra     - поднять только PostgreSQL, RabbitMQ и Garage"
 	@echo "down      - остановить стенд, данные сохраняются"
 	@echo "clean     - остановить стенд и удалить тома"
@@ -33,7 +34,7 @@ go-cache:
 debuild-image:
 	docker build -q -t $(DEBUILD_IMAGE) deploy/local/debuild
 
-deb: deb-ingest deb-normalize deb-processing deb-enrichment
+deb: deb-ingest deb-normalize deb-processing deb-enrichment deb-portal
 
 deb-ingest: go-cache debuild-image
 	$(call GODOCKER,services/ingest,make binary)
@@ -55,7 +56,12 @@ deb-enrichment: go-cache debuild-image
 	mkdir -p services/enrichment/dist
 	$(call DEBUILD,enrichment)
 
-image: image-ingest image-normalize image-processing image-enrichment
+deb-portal: go-cache debuild-image
+	$(call GODOCKER,services/portal,make binary)
+	mkdir -p services/portal/dist
+	$(call DEBUILD,portal)
+
+image: image-ingest image-normalize image-processing image-enrichment image-portal image-frontend
 
 image-ingest:
 	$(call IMAGE,ingest)
@@ -69,10 +75,20 @@ image-processing:
 image-enrichment:
 	$(call IMAGE,enrichment)
 
-build: deb image
+image-portal:
+	$(call IMAGE,portal)
+
+image-frontend:
+	$(COMPOSE) --profile full build frontend
+
+build: deb
+	$(MAKE) image
 
 up: build
 	$(COMPOSE) up -d --wait
+
+test-up: build
+	docker compose -p $(PROJECT) -f docker-compose.yaml -f docker-compose.test.yaml --profile full up -d --wait
 
 infra:
 	docker compose --profile infra up -d --wait

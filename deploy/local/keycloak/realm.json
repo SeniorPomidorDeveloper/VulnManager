@@ -98,5 +98,17 @@
         }
       ]
     }
+  ],
+  "users": [
+    {
+      "id": "aef38d0e-3db5-4617-8744-c51d030ec399",
+      "username": "demo",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "VulnManager",
+      "email": "demo@example.test",
+      "credentials": [{"type": "password", "value": "demo", "temporary": false}]
+    }
   ]
 }
