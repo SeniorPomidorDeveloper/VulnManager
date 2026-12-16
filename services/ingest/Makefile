@@ -2,7 +2,7 @@ GOFUMPT ?= go run mvdan.cc/gofumpt@v0.7.0
 GOLANGCI ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.1.6
 SQLC ?= go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
 RABBITMQ_IMAGE ?= rabbitmq:3.13.7-alpine
-COMPOSE ?= docker compose -f ../../docker-compose.yaml --profile core
+COMPOSE ?= docker compose -f ../../docker-compose.yaml -f ../../docker-compose.test.yaml --profile core
 RABBIT_API ?= http://vulnmanager:vulnmanager-local-dev@127.0.0.1:15672/api
 OAPI ?= go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.4.1
 

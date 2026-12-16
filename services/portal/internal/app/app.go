@@ -64,6 +64,7 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 
 	provider, err := oidc.New(ctx, oidc.Config{
 		Issuer:       cfg.OIDCIssuer,
+		InternalAddr: cfg.OIDCInternalAddr,
 		ClientID:     cfg.OIDCClientID,
 		ClientSecret: cfg.OIDCClientSecret,
 		RedirectURL:  cfg.OIDCRedirectURL,

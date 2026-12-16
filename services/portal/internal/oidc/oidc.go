@@ -3,6 +3,9 @@ package oidc
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -13,6 +16,7 @@ import (
 
 type Config struct {
 	Issuer       string
+	InternalAddr string
 	ClientID     string
 	ClientSecret string
 	RedirectURL  string
@@ -23,6 +27,7 @@ type Provider struct {
 	verifier *oidc.IDTokenVerifier
 	oauth    *oauth2.Config
 	scopes   []string
+	client   *http.Client
 }
 
 type claims struct {
@@ -34,6 +39,15 @@ type claims struct {
 }
 
 func New(ctx context.Context, cfg Config) (*Provider, error) {
+	var client *http.Client
+	if cfg.InternalAddr != "" {
+		var err error
+		client, err = internalClient(cfg.Issuer, cfg.InternalAddr)
+		if err != nil {
+			return nil, err
+		}
+		ctx = oidc.ClientContext(ctx, client)
+	}
 	provider, err := oidc.NewProvider(ctx, cfg.Issuer)
 	if err != nil {
 		return nil, fmt.Errorf("oidc discovery: %w", err)
@@ -48,7 +62,37 @@ func New(ctx context.Context, cfg Config) (*Provider, error) {
 			Scopes:       cfg.Scopes,
 		},
 		scopes: cfg.Scopes,
+		client: client,
 	}, nil
+}
+
+func internalClient(issuer, internalAddr string) (*http.Client, error) {
+	publicURL, err := url.ParseRequestURI(issuer)
+	if err != nil || publicURL.Hostname() == "" || (publicURL.Scheme != "http" && publicURL.Scheme != "https") {
+		return nil, fmt.Errorf("OIDC issuer must be an absolute HTTP URL")
+	}
+	host, port, err := net.SplitHostPort(internalAddr)
+	if err != nil || host == "" || port == "" {
+		return nil, fmt.Errorf("PORTAL_OIDC_INTERNAL_ADDR must be a host and port")
+	}
+	publicPort := publicURL.Port()
+	if publicPort == "" {
+		publicPort = "80"
+		if publicURL.Scheme == "https" {
+			publicPort = "443"
+		}
+	}
+	publicAddr := net.JoinHostPort(publicURL.Hostname(), publicPort)
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	dialContext := transport.DialContext
+	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr == publicAddr {
+			addr = internalAddr
+		}
+		return dialContext(ctx, network, addr)
+	}
+	return &http.Client{Transport: transport, Timeout: 15 * time.Second}, nil
 }
 
 func (p *Provider) AuthCodeURL(state, nonce, challenge string) string {
@@ -60,6 +104,9 @@ func (p *Provider) AuthCodeURL(state, nonce, challenge string) string {
 }
 
 func (p *Provider) Exchange(ctx context.Context, code, verifier, nonce string) (auth.Identity, error) {
+	if p.client != nil {
+		ctx = oidc.ClientContext(ctx, p.client)
+	}
 	token, err := p.oauth.Exchange(ctx, code, oauth2.SetAuthURLParam("code_verifier", verifier))
 	if err != nil {
 		return auth.Identity{}, fmt.Errorf("token exchange: %w", err)

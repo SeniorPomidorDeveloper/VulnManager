@@ -1,0 +1,35 @@
+{
+  "realm": "vulnmanager",
+  "users": [
+    {
+      "id": "25a0e01a-a894-4aeb-899d-23f600f00d81",
+      "username": "test-owner",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Test",
+      "lastName": "Owner",
+      "email": "test-owner@example.test",
+      "credentials": [{"type": "password", "value": "test-owner", "temporary": false}]
+    },
+    {
+      "id": "b26d4930-6002-49e3-8bd5-3cc2ff4df2b1",
+      "username": "test-reader",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Test",
+      "lastName": "Reader",
+      "email": "test-reader@example.test",
+      "credentials": [{"type": "password", "value": "test-reader", "temporary": false}]
+    },
+    {
+      "id": "11a3b2c1-5b64-44b2-9fd3-1848fec44d29",
+      "username": "test-outsider",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Test",
+      "lastName": "Outsider",
+      "email": "test-outsider@example.test",
+      "credentials": [{"type": "password", "value": "test-outsider", "temporary": false}]
+    }
+  ]
+}

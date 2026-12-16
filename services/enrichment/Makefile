@@ -13,7 +13,7 @@ binary: generate
 	CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o bin/enrichment .
 
 package:
-	dpkg-buildpackage -us -uc -b
+	dpkg-buildpackage -us -uc -b -d
 	mkdir -p dist
 	mv ../$(DEB) dist/
 

@@ -27,6 +27,7 @@ type Config struct {
 
 	PublicURL        string
 	OIDCIssuer       string
+	OIDCInternalAddr string
 	OIDCClientID     string
 	OIDCClientSecret string
 	OIDCRedirectURL  string
@@ -54,6 +55,7 @@ func Load(getenv func(string) string) (Config, error) {
 
 		PublicURL:        strings.TrimSuffix(getenv("PORTAL_PUBLIC_URL"), "/"),
 		OIDCIssuer:       strings.TrimSuffix(getenv("PORTAL_OIDC_ISSUER"), "/"),
+		OIDCInternalAddr: getenv("PORTAL_OIDC_INTERNAL_ADDR"),
 		OIDCClientID:     getenv("PORTAL_OIDC_CLIENT_ID"),
 		OIDCClientSecret: getenv("PORTAL_OIDC_CLIENT_SECRET"),
 		OIDCScopes:       withDefault(getenv("PORTAL_OIDC_SCOPES"), defaultOIDCScope),

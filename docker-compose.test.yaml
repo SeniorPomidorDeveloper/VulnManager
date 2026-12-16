@@ -1,0 +1,65 @@
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${TEST_POSTGRES_PORT:-5432}:5432"
+
+  keycloak:
+    volumes:
+      - ./testdata/seed/keycloak/vulnmanager-users-0.json:/opt/keycloak/data/import/vulnmanager-users-0.json:ro
+
+  rabbitmq:
+    ports:
+      - "127.0.0.1:${TEST_RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${TEST_RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+
+  garage:
+    ports:
+      - "127.0.0.1:${TEST_GARAGE_PORT:-3900}:3900"
+
+  ingest:
+    ports:
+      - "127.0.0.1:${TEST_INGEST_PORT:-18080}:8080"
+
+  normalize:
+    ports:
+      - "127.0.0.1:${TEST_NORMALIZE_PORT:-8081}:8081"
+
+  processing:
+    ports:
+      - "127.0.0.1:${TEST_PROCESSING_PORT:-8082}:8082"
+
+  redis:
+    ports:
+      - "127.0.0.1:${TEST_REDIS_PORT:-6379}:6379"
+
+  enrichment:
+    ports:
+      - "127.0.0.1:${TEST_ENRICHMENT_PORT:-8085}:8085"
+
+  portal:
+    depends_on:
+      seed-portal-test:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${TEST_PORTAL_API_PORT:-18083}:8083"
+
+  seed-portal-test:
+    image: postgres:16.6-alpine3.20
+    profiles: ["full"]
+    depends_on:
+      seed-portal:
+        condition: service_completed_successfully
+    env_file:
+      - deploy/local/postgres.env
+    environment:
+      PORTAL_OIDC_ISSUER: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8084}/realms/vulnmanager
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        psql
+        "host=postgres dbname=$$POSTGRES_DB user=$$POSTGRES_USER password=$$POSTGRES_PASSWORD"
+        -v ON_ERROR_STOP=1 -v issuer="$$PORTAL_OIDC_ISSUER" -f /seed/portal-test.sql
+    volumes:
+      - ./testdata/seed/portal-test.sql:/seed/portal-test.sql:ro
+    restart: "no"
