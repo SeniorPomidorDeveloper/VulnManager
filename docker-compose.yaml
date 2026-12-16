@@ -294,6 +294,9 @@ services:
     environment:
       ENRICHMENT_BDU_URL: ${ENRICHMENT_BDU_URL:-https://bdu.fstec.ru/files/documents/vulxml.zip}
       ENRICHMENT_BDU_MIN_RECORDS: ${ENRICHMENT_BDU_MIN_RECORDS:-1000}
+      SSL_CERT_DIR: /etc/ssl/certs:/usr/local/share/vulnmanager/certs
+    volumes:
+      - ./deploy/local/certs:/usr/local/share/vulnmanager/certs:ro
     healthcheck:
       test:
         - CMD

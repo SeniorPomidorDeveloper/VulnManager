@@ -233,7 +233,7 @@ make integration     # в каталоге ingest, normalize или processing, 
 
 Адрес выгрузки задаёт `ENRICHMENT_BDU_URL`, минимальное число записей —
 `ENRICHMENT_BDU_MIN_RECORDS`. Для проверки сертификата БДУ может потребоваться
-доверенная цепочка Минцифры через `SSL_CERT_FILE`. В Kubernetes используйте чарт
+Docker Compose подключает сертификаты Минцифры из `deploy/local/certs/` автоматически. В Kubernetes используйте чарт
 `deploy/k8s/enrichment` и Secret с адресами PostgreSQL, RabbitMQ и Redis.
 
 ## Портал в Docker Compose
